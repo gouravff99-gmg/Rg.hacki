@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Building2, HelpCircle, Paperclip, FileText, MapPin, Send, Wrench, CheckCircle2, XCircle, Eye, RotateCcw, Undo2, Copy, Check, X, Link2,
+  ArrowLeft, Building2, HelpCircle, Paperclip, FileText, MapPin, Send, Wrench, CheckCircle2, XCircle, Eye, RotateCcw, Undo2, Copy, Check, X, Link2, AlertTriangle, Sparkles,
 } from 'lucide-react';
+import { ago } from '../lib/format.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi } from '../lib/hooks.js';
 import { api } from '../lib/api.js';
 import { STATUS, SLA, date, dateTime, dueText, hours } from '../lib/format.js';
 import { Button, CopyId, DemoBadge, Empty, Field, Modal, Priority, SlaTag, Skeleton, StatusBadge, useToast } from '../components/ui.jsx';
-import { FileDrop, Progress, Timeline } from '../components/Complaints.jsx';
+import { FileDrop, Progress, Timeline, appendFiles } from '../components/Complaints.jsx';
 import { ComplaintMap } from '../components/MapView.jsx';
 
 const ACTION = {
@@ -20,6 +21,92 @@ const ACTION = {
 };
 const reopenLabel = (from) => (from === 'resolved' || from === 'rejected' ? { label: 'Reopen', icon: RotateCcw } : null);
 
+const srcLabel = (a) => (a.source === 'camera' ? 'Live capture' : 'Uploaded');
+
+/** Before (citizen evidence) vs after (resolution evidence), side by side with an optional slider. No automated verification is claimed. */
+function BeforeAfter({ before, after, resolvedAt }) {
+  const [b, setB] = useState(before[0].id);
+  const [a, setA] = useState(after[0].id);
+  const [slider, setSlider] = useState(false);
+  const [pos, setPos] = useState(50);
+  const bi = before.find((x) => x.id === b), ai = after.find((x) => x.id === a);
+  return (
+    <section className="card">
+      <div className="card-head"><h3>Before and after</h3><span className="spacer" />
+        <div className="seg" role="radiogroup" aria-label="Comparison view">
+          <button type="button" role="radio" aria-checked={!slider} onClick={() => setSlider(false)}>Side by side</button>
+          <button type="button" role="radio" aria-checked={slider} onClick={() => setSlider(true)}>Slider</button>
+        </div>
+      </div>
+      <div className="card-body stack-sm">
+        {!slider ? (
+          <div className="ba-grid">
+            <figure><img src={`/api/attachments/${bi.id}`} alt="Before: citizen evidence" /><figcaption><b>Before</b> · {bi.uploader_name} · {dateTime(bi.created_at)} · {srcLabel(bi)}</figcaption></figure>
+            <figure><img src={`/api/attachments/${ai.id}`} alt="After: resolution evidence" /><figcaption><b>After</b> · {ai.uploader_name} · {dateTime(ai.created_at)} · {srcLabel(ai)}</figcaption></figure>
+          </div>
+        ) : (
+          <div className="ba-slider" style={{ '--pos': `${pos}%` }}>
+            <img src={`/api/attachments/${ai.id}`} alt="After" />
+            <img className="ba-top" src={`/api/attachments/${bi.id}`} alt="Before" />
+            <span className="ba-tag l">Before</span><span className="ba-tag r">After</span>
+            <input type="range" min="0" max="100" value={pos} onChange={(e) => setPos(Number(e.target.value))} aria-label="Reveal before or after" />
+          </div>
+        )}
+        {(before.length > 1 || after.length > 1) && (
+          <div className="row wrap small">
+            {before.length > 1 && <label className="row">Before <select className="select select-sm" value={b} onChange={(e) => setB(Number(e.target.value))}>{before.map((x, i) => <option key={x.id} value={x.id}>Photo {i + 1}</option>)}</select></label>}
+            {after.length > 1 && <label className="row">After <select className="select select-sm" value={a} onChange={(e) => setA(Number(e.target.value))}>{after.map((x, i) => <option key={x.id} value={x.id}>Photo {i + 1}</option>)}</select></label>}
+          </div>
+        )}
+        <p className="small muted">{resolvedAt ? `Marked resolved ${dateTime(resolvedAt)}. ` : ''}Photos are shown as submitted; the system does not automatically verify that they show the same place or that the work was done.</p>
+      </div>
+    </section>
+  );
+}
+
+function Accountability({ c, onConfirmed }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const acc = c.accountability;
+  const canDispute = user.role === 'citizen' && c.citizen_id === user.id && c.status === 'resolved' && !c.confirmed_by_me;
+  const dispute = async () => {
+    setBusy(true);
+    try { await api.post(`/complaints/${c.code}/confirm`, { note: 'Reporter says the problem is not fixed' }); onConfirmed(); toast.success('Recorded', 'The department and administration were notified that the problem is not fixed.'); }
+    catch (x) { toast.error('Could not record', x.message); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card">
+      <div className="card-head"><h3>Accountability</h3></div>
+      <div className="card-body stack-sm">
+        <dl className="kv small" style={{ margin: 0 }}>
+          <dt>Citizens reporting</dt><dd>{acc.reports}{acc.reports > 1 ? ' (incl. linked duplicates)' : ''}</dd>
+          <dt>Still broken</dt><dd>{acc.confirmations} unique citizen{acc.confirmations === 1 ? '' : 's'}{acc.last_confirmed_at ? ` · last ${ago(acc.last_confirmed_at)}` : ''}</dd>
+          <dt>First reported</dt><dd>{ago(acc.first_reported_at)}</dd>
+          <dt>Last official update</dt><dd>{acc.last_department_update_at ? ago(acc.last_department_update_at) : <span className="muted">None yet</span>}</dd>
+          <dt>SLA</dt><dd><SlaTag state={acc.sla_state} /></dd>
+        </dl>
+        {acc.attention_reasons.length > 0 && (
+          <div className="notice"><AlertTriangle aria-hidden /><div><b>Needs attention</b><ul style={{ margin: '2px 0 0', paddingLeft: 16 }}>{acc.attention_reasons.map((r) => <li key={r}>{r}</li>)}</ul></div></div>
+        )}
+        {canDispute && <Button icon={AlertTriangle} loading={busy} onClick={dispute}>Problem is not fixed</Button>}
+        {c.confirmed_by_me && user.role === 'citizen' && <span className="small muted">You reported that this problem is not fixed.</span>}
+        {c.confirmation_list?.length > 0 && (
+          <details>
+            <summary className="small">View {c.confirmation_list.length} confirmation{c.confirmation_list.length > 1 ? 's' : ''}</summary>
+            <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 16 }}>
+              {c.confirmation_list.map((x) => <li key={x.id}>{x.user_name} · {dateTime(x.created_at)}{x.after_resolution ? ' · after resolution' : ''}{x.note ? ` — “${x.note}”` : ''}</li>)}
+            </ul>
+          </details>
+        )}
+        {c.linked_reports?.length > 0 && (
+          <div className="small"><b>Linked reports</b>{c.linked_reports.map((l) => <div key={l.code}><Link to={`/app/complaints/${l.code}`} className="code-pill">{l.code}</Link> {l.title}</div>)}</div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Evidence({ items }) {
   const [open, setOpen] = useState(null);
   if (!items.length) return <p className="small muted">No files attached.</p>;
@@ -29,6 +116,7 @@ function Evidence({ items }) {
         {items.map((a) => a.mime.startsWith('image/') ? (
           <button key={a.id} className="thumb" onClick={() => setOpen(a)} aria-label={`View ${a.original_name}`}>
             <img src={`/api/attachments/${a.id}`} alt={a.original_name} loading="lazy" />
+            <span className="src-tag">{srcLabel(a)}</span>
             <span className="fname">{a.original_name}</span>
           </button>
         ) : (
@@ -37,7 +125,7 @@ function Evidence({ items }) {
           </a>
         ))}
       </div>
-      <Modal open={!!open} onClose={() => setOpen(null)} title={open?.original_name} description={open && `Uploaded ${dateTime(open.created_at)}`} wide>
+      <Modal open={!!open} onClose={() => setOpen(null)} title={open?.original_name} description={open && `${srcLabel(open)} by ${open.uploader_name} · ${dateTime(open.created_at)}`} wide>
         {open && <div className="lightbox"><img src={`/api/attachments/${open.id}`} alt={open.original_name} /></div>}
       </Modal>
     </>
@@ -126,7 +214,7 @@ function StatusDialog({ c, target, onClose, onSaved }) {
     try {
       if (files.length) {
         const fd = new FormData();
-        files.forEach((f) => fd.append('files', f));
+        appendFiles(fd, files);
         await api.upload(`/complaints/${c.code}/evidence`, fd);
       }
       onSaved(await api.post(`/complaints/${c.code}/status`, { status: target, message: msg.trim() || undefined }));
@@ -154,7 +242,7 @@ function StatusDialog({ c, target, onClose, onSaved }) {
 function AssignDialog({ c, onClose, onSaved }) {
   const { meta } = useAuth();
   const toast = useToast();
-  const suggested = meta?.categories.find((x) => x.id === c.category_id)?.default_department_id;
+  const suggested = c.suggested_department_id || meta?.categories.find((x) => x.id === c.category_id)?.default_department_id;
   const [dept, setDept] = useState(String(c.department_id || suggested || ''));
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
@@ -172,7 +260,7 @@ function AssignDialog({ c, onClose, onSaved }) {
     <Modal open onClose={onClose} title={c.department_id ? 'Reassign department' : 'Assign department'} description={`${c.code} · ${c.category_name}`}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" icon={Building2} loading={busy} onClick={save}>Assign</Button></>}>
       <div className="stack">
-        <Field label="Department" htmlFor="dept" error={err} hint={suggested ? `Suggested for ${c.category_name}: ${meta.departments.find((d) => d.id === suggested)?.name}` : undefined}>
+        <Field label="Department" htmlFor="dept" error={err} hint={suggested ? `${c.suggested_department_id ? 'Confirmed by the citizen' : `Suggested for ${c.category_name}`}: ${meta.departments.find((d) => d.id === suggested)?.name}` : undefined}>
           <select id="dept" data-autofocus className="select" value={dept} onChange={(e) => { setDept(e.target.value); setErr(''); }}>
             <option value="">Select department</option>
             {meta?.departments.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.open_count} open</option>)}
@@ -208,7 +296,7 @@ function EvidenceDialog({ c, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const save = async () => {
     const fd = new FormData();
-    files.forEach((f) => fd.append('files', f));
+    appendFiles(fd, files);
     setBusy(true);
     try { onSaved(await api.upload(`/complaints/${c.code}/evidence`, fd, setP)); toast.success('Evidence uploaded'); onClose(); }
     catch (x) { toast.error('Upload failed', x.message); } finally { setBusy(false); }
@@ -223,7 +311,7 @@ function EvidenceDialog({ c, onClose, onSaved }) {
 
 export default function ComplaintDetail() {
   const { code } = useParams();
-  const { user } = useAuth();
+  const { user, meta } = useAuth();
   const toast = useToast();
   const { data: c, error, loading, setData, reload } = useApi(`/complaints/${code}`, { interval: 30000 });
   const [dialog, setDialog] = useState(null);
@@ -240,6 +328,11 @@ export default function ComplaintDetail() {
   const setPriority = async (p) => {
     setPrioBusy(true);
     try { setData(await api.post(`/complaints/${c.code}/priority`, { priority: p })); toast.success('Priority updated', 'SLA deadline recalculated.'); }
+    catch (x) { toast.error('Failed', x.message); } finally { setPrioBusy(false); }
+  };
+  const setDistrict = async (id) => {
+    setPrioBusy(true);
+    try { setData(await api.post(`/complaints/${c.code}/district`, { district_id: id ? Number(id) : null })); toast.success('District updated'); }
     catch (x) { toast.error('Failed', x.message); } finally { setPrioBusy(false); }
   };
 
@@ -264,8 +357,15 @@ export default function ComplaintDetail() {
               <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.description}</p>
               <div className="stack-sm"><span className="label">Citizen evidence</span><Evidence items={evidence} /></div>
               {(resolution.length > 0 || c.status === 'resolved') && <div className="stack-sm"><span className="label">Resolution evidence</span><Evidence items={resolution} /></div>}
+              {c.original_text && c.original_text !== c.description && (
+                <details><summary className="small"><Sparkles size={13} aria-hidden style={{ verticalAlign: -2 }} /> Drafted with the assistant from the citizen’s own words{c.input_language && c.input_language !== 'en' ? ` (${c.input_language})` : ''}</summary>
+                  <p className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{c.original_text}</p></details>
+              )}
             </div>
           </section>
+          {evidence.some((a) => a.mime.startsWith('image/')) && resolution.some((a) => a.mime.startsWith('image/')) && (
+            <BeforeAfter before={evidence.filter((a) => a.mime.startsWith('image/'))} after={resolution.filter((a) => a.mime.startsWith('image/'))} resolvedAt={c.resolved_at} />
+          )}
           <section className="card">
             <div className="tabs" role="tablist">
               <button role="tab" aria-selected={tab === 'timeline'} onClick={() => setTab('timeline')}>Timeline · {c.events.length}</button>
@@ -291,8 +391,18 @@ export default function ComplaintDetail() {
             <dl className="card-body kv" style={{ margin: 0 }}>
               <dt>Status</dt><dd><StatusBadge status={c.status} /></dd>
               <dt>Category</dt><dd>{c.category_name}</dd>
-              <dt>Department</dt><dd>{c.department_name || <span className="muted">Not yet assigned</span>}</dd>
+              <dt>Department</dt><dd>{c.department_name || <span className="muted">Not yet assigned</span>}
+                {!c.department_id && c.suggested_department_name && <div className="small muted">Citizen confirmed: {c.suggested_department_name}</div>}</dd>
               {!isCitizen && <><dt>Citizen</dt><dd>{c.citizen_name}</dd></>}
+              <dt>District</dt><dd>
+                {isAdmin ? (
+                  <select className="select select-sm" value={c.district_id || ''} disabled={prioBusy} onChange={(e) => setDistrict(e.target.value)} aria-label="District">
+                    <option value="">Not set</option>
+                    {meta?.districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                ) : (c.district_name || <span className="muted">Not set</span>)}
+              </dd>
+              {!isCitizen && c.suggested_priority && c.suggested_priority !== c.priority && <><dt>Suggested</dt><dd className="small">Assistant suggested <b>{c.suggested_priority}</b> priority</dd></>}
               <dt>Priority</dt><dd>
                 {isAdmin && !closed ? (
                   <select className="select select-sm" value={c.priority} disabled={prioBusy} onChange={(e) => setPriority(e.target.value)} aria-label="Priority">
@@ -324,6 +434,7 @@ export default function ComplaintDetail() {
               </div>
             </section>
           )}
+          <Accountability c={c} onConfirmed={() => reload(true)} />
           {isCitizen && c.latest_update && (
             <section className="card card-pad stack-sm"><span className="eyebrow">Latest update</span><p>{c.latest_update}</p><span className="small muted">{SLA[c.sla_state]}</span></section>
           )}

@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from 'react';
+import { Camera, RotateCcw, Check, Mic, Square, X, SwitchCamera } from 'lucide-react';
+import { Button, Modal } from './ui.jsx';
+import { useSpeech } from '../lib/device.js';
+
+/** Live camera capture → JPEG File flagged with civSource = 'camera'. Stops the camera on close. */
+export function CameraCapture({ open, onClose, onCapture }) {
+  const video = useRef(null);
+  const stream = useRef(null);
+  const [error, setError] = useState('');
+  const [shot, setShot] = useState(null); // { blob, url }
+  const [facing, setFacing] = useState('environment');
+
+  const stopStream = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; };
+  useEffect(() => {
+    if (!open || shot) return undefined;
+    let cancelled = false;
+    setError('');
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError('Camera access needs a secure connection (HTTPS or localhost) and a supported browser. Use “Drop photos” to upload a file instead.');
+      return undefined;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 } }, audio: false })
+      .then((s) => {
+        if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; }
+        stream.current = s;
+        if (video.current) { video.current.srcObject = s; video.current.play().catch(() => {}); }
+      })
+      .catch((e) => setError({
+        NotAllowedError: 'Camera permission was denied. Allow it in your browser settings, or upload a photo instead.',
+        NotFoundError: 'No camera was found on this device. Upload a photo instead.',
+        NotReadableError: 'The camera is being used by another application.',
+      }[e.name] || `Could not open the camera: ${e.message}`));
+    return () => { cancelled = true; stopStream(); };
+  }, [open, shot, facing]);
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
+
+  const close = () => { stopStream(); setShot(null); onClose(); };
+  const capture = () => {
+    const v = video.current;
+    if (!v?.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+    canvas.getContext('2d').drawImage(v, 0, 0);
+    canvas.toBlob((blob) => { if (blob) { stopStream(); setShot({ blob, url: URL.createObjectURL(blob) }); } }, 'image/jpeg', 0.9);
+  };
+  const use = () => {
+    const file = new File([shot.blob], `live-photo-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { type: 'image/jpeg' });
+    file.civSource = 'camera';
+    onCapture(file);
+    close();
+  };
+
+  return (
+    <Modal open={open} onClose={close} title="Capture live photo" description="Taken directly from your camera. The capture method is recorded; it is not proof of authenticity." wide
+      footer={shot
+        ? <><Button icon={RotateCcw} onClick={() => setShot(null)}>Retake</Button><Button variant="primary" icon={Check} onClick={use} data-autofocus>Use this photo</Button></>
+        : <><Button onClick={close}>Cancel</Button><Button icon={SwitchCamera} onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))} disabled={!!error}>Switch camera</Button><Button variant="primary" icon={Camera} onClick={capture} disabled={!!error} data-autofocus>Capture</Button></>}>
+      {error ? <div className="notice">{error}</div> : (
+        <div className="camera-frame">
+          {shot ? <img src={shot.url} alt="Captured preview" /> : <video ref={video} playsInline muted aria-label="Camera preview" />}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** Microphone button + live transcript. Appends recognized text via onText; never submits anything. */
+export function VoiceInput({ lang, langLabel, onText, onDiscard }) {
+  const s = useSpeech({ lang, onFinal: onText });
+  if (!s.supported) return <span className="small muted">Voice input isn’t available in this browser (try Chrome or Edge).</span>;
+  return (
+    <div className="voice">
+      {!s.listening ? (
+        <Button size="sm" icon={Mic} onClick={s.start}>Speak ({langLabel})</Button>
+      ) : (
+        <>
+          <span className="rec-dot" aria-hidden /> <span className="small" role="status">Listening in {langLabel}…</span>
+          <Button size="sm" icon={Square} onClick={s.stop}>Stop</Button>
+          <Button size="sm" variant="ghost" icon={X} onClick={() => onDiscard(s.cancel())}>Cancel</Button>
+        </>
+      )}
+      {s.interim && <span className="small muted interim">“{s.interim}”</span>}
+      {s.error && <span className="small" role="alert" style={{ color: 'var(--critical)' }}>{s.error}</span>}
+    </div>
+  );
+}

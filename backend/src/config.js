@@ -32,7 +32,6 @@ export const config = {
   dbPath: process.env.DB_PATH || path.join(dataDir, 'civitrace.db'),
   uploadDir: path.join(dataDir, 'uploads'),
   jwtSecret: loadSecret(),
-  seedDemo: process.env.SEED_DEMO !== 'false',
   maxUploadBytes: 5 * 1024 * 1024,
   maxFiles: 4,
   production: process.env.NODE_ENV === 'production',

@@ -112,6 +112,13 @@ export default function Settings() {
           <tbody>{meta.categories.map((c) => <CategoryRow key={c.id} c={c} departments={meta.departments} onSaved={reloadMeta} />)}</tbody>
         </table></div>
       </section>
+      <section className="card" style={{ marginBottom: 16 }}>
+        <div className="card-head"><h3>Districts</h3><span className="spacer" /><Button size="sm" icon={Plus} onClick={() => setModal('district')}>Add district</Button></div>
+        <div className="card-body small">
+          <p className="muted" style={{ marginBottom: 8 }}>Used for district performance ranking. Citizens can pick one when reporting; administrators can set it on any complaint.</p>
+          <div className="row wrap" style={{ gap: 6 }}>{meta.districts.map((d) => <span key={d.id} className="badge badge-outline">{d.name}</span>)}</div>
+        </div>
+      </section>
       <section className="card">
         <div className="card-head"><h3>Official accounts</h3><span className="spacer" /><Button size="sm" icon={UserPlus} onClick={() => setModal('user')}>Add official</Button></div>
         <div className="table-wrap"><table className="table">
@@ -125,6 +132,9 @@ export default function Settings() {
       <FormModal open={modal === 'dept'} onClose={() => setModal(null)} title="Add department" submitLabel="Create department"
         fields={[{ name: 'name', label: 'Name' }, { name: 'code', label: 'Short code', hint: 'Letters and numbers, e.g. PRK' }, { name: 'description', label: 'Description (optional)' }]}
         onSubmit={async (v) => { await api.post('/admin/departments', v); await reloadMeta(); toast.success('Department created'); }} />
+      <FormModal open={modal === 'district'} onClose={() => setModal(null)} title="Add district" submitLabel="Add district"
+        fields={[{ name: 'name', label: 'District name' }]}
+        onSubmit={async (v) => { await api.post('/admin/districts', v); await reloadMeta(); toast.success('District added'); }} />
       <FormModal open={modal === 'cat'} onClose={() => setModal(null)} title="Add category" submitLabel="Create category"
         fields={[{ name: 'name', label: 'Name' }, { name: 'default_department_id', label: 'Suggested department', options: deptOptions }, { name: 'default_priority', label: 'Default priority', options: ['critical', 'high', 'medium', 'low'].map((p) => ({ value: p, label: p })) }]}
         onSubmit={async (v) => { await api.post('/admin/categories', v); await reloadMeta(); toast.success('Category created'); }} />

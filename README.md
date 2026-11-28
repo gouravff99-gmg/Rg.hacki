@@ -65,16 +65,19 @@ RG.hacki/
 | Street lighting | lights@civitrace.demo | Staff@2026 |
 | Drainage dept. | drainage@civitrace.demo | Staff@2026 |
 
-The 12 seeded complaints are marked **Demo** in the UI. To start clean: stop the server, delete `backend/data/`, start again (or set `SEED_DEMO=false` in `backend/.env`).
+No demo complaints are seeded: the platform starts empty and every complaint, notification and metric comes from real use. On each start, any complaints seeded by older versions (`is_demo = 1`) are removed together with their notifications, events and files; real submissions are never touched.
 
-## Demo script (≈5 min)
-1. Landing page → **Report an issue** → sign in as the citizen (one-click demo buttons on the login page).
-2. Report "Sewage overflowing near HSR Sector 2", category *Drainage and sewage*, attach a photo, drop a pin near HSR Layout → copy the generated ID.
-3. Sign in as admin → Overview shows the new complaint and a **possible duplicate** (matches demo complaint CIV-…-000005).
-4. Open it → *Duplicate check* tab shows the score and reasons → dismiss or confirm → **Assign department** (suggested: Drainage & Sewerage) → change priority (SLA deadline recalculates).
-5. Sign in as `drainage@…` → **Start work** → **Mark resolved** with a summary and an "after" photo.
-6. Back as the citizen → timeline shows every step; the notification bell has the resolution.
-7. Admin overview → trend, category, department performance and SLA panels reflect the change.
+## AI-assisted drafting
+
+Set `ANTHROPIC_API_KEY` in `backend/.env` to draft complaints with Claude (`claude-opus-5-5`, structured output, server-side refusal fallback enabled). The key stays on the server. Without a key, a local rule-based drafter (English, Kannada and Hindi keywords) is used and labelled as such in the UI. Either way the citizen reviews the proposal, must confirm the department (or leave it to the administrator), and nothing is submitted automatically.
+
+## Demo script (≈6 min)
+1. Sign in as the citizen → **Profile**: add phone, locality, preferred language (ಕನ್ನಡ), photo.
+2. **Report an issue** → allow location (GPS becomes the pin; drag to adjust) → describe the problem in your words or by voice → **Capture live photo** → **Understand my complaint** → review → confirm department → submit.
+3. Sign in as `vikram@…` → report the same problem nearby → the **Similar open reports** panel offers **Still broken** on the first report. **Map** → *Demonstrate Live Location* → Stop.
+4. Sign in as admin → the complaint shows accountability (1 citizen confirms) → set district → **Assign** (citizen-confirmed department preselected). **Map → Heatmap**, **District performance** (real data, or the labelled synthetic preview).
+5. Sign in as `roads@…` → **Start work** → **Mark resolved** with an after-photo (camera or file).
+6. Back as the citizen → **Before and after** comparison (side by side or slider), timeline and notifications; **Problem is not fixed** if it isn't.
 
 ## How it works
 
@@ -84,7 +87,11 @@ The 12 seeded complaints are marked **Demo** in the UI. To start clean: stop the
 
 **Security:** all authorization is server-side and row-scoped (citizens: own complaints; staff: their department; others get 404). Passwords are bcrypt-hashed. Uploads are checked by content (JPEG/PNG/WEBP/PDF), size-limited, stored under random names and served only through an authorized endpoint.
 
+**District ranking:** pure function in `backend/src/services/ranking.js`; every component is a rate (resolution rate, SLA compliance, overdue rate, citizen-confirmed-unresolved rate, median-time speed), districts with fewer than 3 complaints are not ranked, and the method is shown on the page.
+
 ## Known limitations
-- Map tiles come from openstreetmap.org and need internet; everything else works offline.
+- Map tiles come from openstreetmap.org and need internet; voice input uses the browser's speech service (Chrome/Edge) and may also need internet.
+- Geolocation, camera and voice need HTTPS or localhost.
+- Without an API key, drafting is rule-based: no translation or real rewriting.
+- Duplicate detection uses text, category and distance; there is no image similarity.
 - Notifications are in-app (polled every 20 s), not email/SMS.
-- The duplicate stemmer is deliberately simple; it is a suggestion engine and never acts on its own.

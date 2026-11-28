@@ -3,14 +3,15 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { catColor } from '../lib/format.js';
 
-const DEFAULT_CENTER = [12.9716, 77.5946]; // Bengaluru; shortcut: make configurable per city deployment
 const TILE = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+export const HEAT_COLORS = { low: '#f2c230', moderate: '#ef8a1f', high: '#d7301f' };
 
-function useLeaflet(ref, { center, zoom = 12 }) {
+// No default city: the map starts at world view and moves only to real coordinates (GPS, a pin, or complaint data).
+function useLeaflet(ref) {
   const map = useRef(null);
   useEffect(() => {
-    map.current = L.map(ref.current, { zoomControl: true, scrollWheelZoom: false }).setView(center || DEFAULT_CENTER, zoom);
+    map.current = L.map(ref.current, { zoomControl: true, scrollWheelZoom: false, worldCopyJump: true }).fitWorld();
     L.tileLayer(TILE, { attribution: ATTR, maxZoom: 19 }).addTo(map.current);
     map.current.on('focus', () => map.current.scrollWheelZoom.enable());
     map.current.on('blur', () => map.current.scrollWheelZoom.disable());
@@ -19,60 +20,112 @@ function useLeaflet(ref, { center, zoom = 12 }) {
   return map;
 }
 
-/** Click (or drag the pin) to choose a location. value: {lat,lng} | null */
-export function LocationPicker({ value, onChange }) {
-  const el = useRef(null);
-  const map = useLeaflet(el, { center: value ? [value.lat, value.lng] : null, zoom: value ? 16 : 12 });
+const pinIcon = L.divIcon({ className: 'pin-icon', html: '<span></span>', iconSize: [26, 26], iconAnchor: [13, 26] });
+const gpsIcon = (simulated) => L.divIcon({ className: `gps-icon${simulated ? ' simulated' : ''}`, html: '<span></span>', iconSize: [18, 18], iconAnchor: [9, 9] });
+
+/** Current-position marker with accuracy circle. Returns a function to update it. */
+function useGpsMarker(map, position, { simulated = false, follow = false, label } = {}) {
   const marker = useRef(null);
+  const circle = useRef(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!position) { marker.current?.remove(); circle.current?.remove(); marker.current = circle.current = null; return; }
+    const ll = [position.lat, position.lng];
+    if (!marker.current) {
+      marker.current = L.marker(ll, { icon: gpsIcon(simulated), keyboard: false, interactive: !!label, zIndexOffset: 500 }).addTo(m);
+      if (label) marker.current.bindTooltip(label);
+    } else marker.current.setLatLng(ll);
+    if (position.accuracy) {
+      if (!circle.current) circle.current = L.circle(ll, { radius: position.accuracy, color: '#2a78d6', weight: 1, fillOpacity: 0.12 }).addTo(m);
+      else circle.current.setLatLng(ll).setRadius(position.accuracy);
+    } else { circle.current?.remove(); circle.current = null; }
+    if (follow) m.setView(ll, Math.max(m.getZoom(), 16), { animate: true });
+  }, [position?.lat, position?.lng, position?.accuracy, simulated]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { marker.current?.remove(); circle.current?.remove(); }, []);
+}
+
+/**
+ * Complaint location picker. `gps` is the device position (blue dot); `value` is the complaint pin (orange), which
+ * the citizen can move by clicking or dragging. value.source is 'gps' or 'manual'.
+ */
+export function LocationPicker({ value, onChange, gps }) {
+  const el = useRef(null);
+  const map = useLeaflet(el);
+  const pin = useRef(null);
   const cb = useRef(onChange);
   cb.current = onChange;
+  useGpsMarker(map, gps, { label: 'Your current GPS position' });
   useEffect(() => {
-    map.current.on('click', (e) => cb.current({ lat: +e.latlng.lat.toFixed(6), lng: +e.latlng.lng.toFixed(6) }));
+    map.current.on('click', (e) => cb.current({ lat: +e.latlng.lat.toFixed(6), lng: +e.latlng.lng.toFixed(6), source: 'manual' }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const m = map.current;
-    if (!value) { marker.current?.remove(); marker.current = null; return; }
-    if (!marker.current) {
-      marker.current = L.circleMarker([value.lat, value.lng], { radius: 9, color: '#fff', weight: 3, fillColor: '#d9481c', fillOpacity: 1 }).addTo(m);
-    } else marker.current.setLatLng([value.lat, value.lng]);
-    if (!m.getBounds().pad(-0.2).contains([value.lat, value.lng])) m.setView([value.lat, value.lng], Math.max(m.getZoom(), 15));
+    if (!value) { pin.current?.remove(); pin.current = null; return; }
+    if (!pin.current) {
+      pin.current = L.marker([value.lat, value.lng], { icon: pinIcon, draggable: true, title: 'Complaint location (drag to adjust)' }).addTo(m);
+      pin.current.on('dragend', () => { const p = pin.current.getLatLng(); cb.current({ lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6), source: 'manual' }); });
+    } else pin.current.setLatLng([value.lat, value.lng]);
+    if (!m.getBounds().pad(-0.2).contains([value.lat, value.lng]) || m.getZoom() < 13) m.setView([value.lat, value.lng], Math.max(m.getZoom(), 17));
   }, [value?.lat, value?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={el} className="map" role="application" aria-label="Map: click to place the issue location" />;
+  return <div ref={el} className="map" role="application" aria-label="Map: click or drag the orange pin to set the complaint location" />;
 }
 
-/** Read-only map of complaints; category-colored markers; selection sync with a list. */
-export function ComplaintMap({ items, selected, onSelect, tall, single }) {
+const esc = (s = '') => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+/**
+ * Read-only civic map: category-coloured complaint markers (own/scoped), optional community markers (hollow),
+ * heatmap grid cells, and an optional live-location marker.
+ */
+export function ComplaintMap({ items = [], community = [], selected, onSelect, tall, single, mode = 'markers', cells = [], onCell, live, height }) {
   const el = useRef(null);
-  const map = useLeaflet(el, { center: single ? [items[0].lat, items[0].lng] : null, zoom: single ? 16 : 12 });
+  const map = useLeaflet(el);
   const layer = useRef(null);
   const markers = useRef(new Map());
-  const cb = useRef(onSelect);
-  cb.current = onSelect;
+  const cb = useRef({ onSelect, onCell });
+  cb.current = { onSelect, onCell };
+  useGpsMarker(map, live?.position, { simulated: live?.simulated, follow: live?.follow, label: live?.simulated ? 'SIMULATED position' : 'Your live GPS position' });
 
   useEffect(() => {
     const m = map.current;
     layer.current?.remove();
     markers.current.clear();
     layer.current = L.layerGroup().addTo(m);
-    for (const c of items) {
-      if (c.lat === null || c.lng === null) continue;
-      const mk = L.circleMarker([c.lat, c.lng], { radius: 8, color: '#fff', weight: 2, fillColor: catColor(c.category_slug), fillOpacity: 0.95 })
-        .bindPopup(single ? `<b>${escape(c.title)}</b>` : `<div style="min-width:180px"><div style="font-family:var(--font-mono);font-size:11.5px;color:#75777e">${c.code}</div><b>${escape(c.title)}</b><div style="color:#75777e;margin-top:2px">${escape(c.category_name)} · ${c.status.replace('_', ' ')}</div><a href="/app/complaints/${c.code}" data-code="${c.code}" style="display:inline-block;margin-top:6px;font-weight:600;color:#ad3610">Open complaint →</a></div>`);
-      mk.on('click', () => cb.current?.(c.code));
-      mk.addTo(layer.current);
-      markers.current.set(c.code, mk);
+    const bounds = [];
+    if (mode === 'heat') {
+      for (const c of cells) {
+        const r = L.rectangle([[c.south, c.west], [c.north, c.east]], { color: HEAT_COLORS[c.level], weight: 1, fillColor: HEAT_COLORS[c.level], fillOpacity: c.level === 'high' ? 0.6 : c.level === 'moderate' ? 0.5 : 0.4 })
+          .bindTooltip(`${c.n} complaint${c.n > 1 ? 's' : ''} · ${c.level} concentration`);
+        r.on('click', () => cb.current.onCell?.(c));
+        r.addTo(layer.current);
+        bounds.push([c.south, c.west], [c.north, c.east]);
+      }
+    } else {
+      const add = (c, hollow) => {
+        if (c.lat === null || c.lng === null) return;
+        const color = catColor(c.category_slug);
+        const mk = L.circleMarker([c.lat, c.lng], hollow
+          ? { radius: 7, color, weight: 3, fillColor: '#fff', fillOpacity: 0.9 }
+          : { radius: 8, color: '#fff', weight: 2, fillColor: color, fillOpacity: 0.95 })
+          .bindPopup(single ? `<b>${esc(c.title)}</b>` : `<div style="min-width:180px"><div style="font-family:var(--font-mono);font-size:11.5px;color:#75777e">${esc(c.code)}${hollow ? ' · community report' : ''}</div><b>${esc(c.title)}</b><div style="color:#75777e;margin-top:2px">${esc(c.category_name)} · ${esc(c.status.replace('_', ' '))}${c.confirmations ? ` · ${c.confirmations} still broken` : ''}</div>${hollow ? '' : `<a href="/app/complaints/${esc(c.code)}" style="display:inline-block;margin-top:6px;font-weight:600;color:#ad3610">Open complaint →</a>`}</div>`);
+        mk.on('click', () => cb.current.onSelect?.(c.code));
+        mk.addTo(layer.current);
+        markers.current.set(c.code, mk);
+        bounds.push([c.lat, c.lng]);
+      };
+      items.forEach((c) => add(c, false));
+      community.filter((c) => !markers.current.has(c.code)).forEach((c) => add(c, true));
     }
-    const pts = items.filter((c) => c.lat !== null).map((c) => [c.lat, c.lng]);
-    if (pts.length > 1 && !single) m.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
-    else if (pts.length === 1) m.setView(pts[0], single ? 16 : 15);
-  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (bounds.length > 1 && !single) m.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
+    else if (bounds.length === 1) m.setView(bounds[0], single ? 17 : 15);
+  }, [items, community, cells, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const mk = selected && markers.current.get(selected);
     if (mk) { map.current.setView(mk.getLatLng(), Math.max(map.current.getZoom(), 15), { animate: true }); mk.openPopup(); }
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={el} className={`map${tall ? ' tall' : ''}`} style={single ? { height: 220 } : undefined} aria-label="Map of complaint locations" />;
+  return <div ref={el} className={`map${tall ? ' tall' : ''}`} style={height ? { height } : single ? { height: 220 } : undefined} aria-label="Map of complaint locations" />;
 }
 
-const escape = (s = '') => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+/** Map zoom → heat grid cell size in metres (finer when zoomed in). */
+export const cellForZoom = (z) => (z >= 16 ? 150 : z >= 14 ? 300 : z >= 12 ? 1000 : z >= 10 ? 3000 : 10000);

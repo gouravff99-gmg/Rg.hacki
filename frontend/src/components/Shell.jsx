@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, ListChecks, PlusCircle, Map, Bell, UserRound, LogOut, Copy as CopyIcon, Settings2, Menu, ChevronRight,
+  LayoutDashboard, ListChecks, PlusCircle, Map, Bell, UserRound, LogOut, Copy as CopyIcon, Settings2, Menu, ChevronRight, Trophy,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi } from '../lib/hooks.js';
@@ -24,6 +24,7 @@ function navFor(role, dupCount) {
       { to: '/app/complaints', label: 'Complaints', icon: ListChecks },
       { to: '/app/map', label: 'Map', icon: Map },
       { to: '/app/duplicates', label: 'Duplicate review', icon: CopyIcon, count: dupCount },
+      { to: '/app/districts', label: 'District performance', icon: Trophy },
     ] },
     { group: 'Configuration', items: [{ to: '/app/settings', label: 'Departments & SLA', icon: Settings2 }] },
   ];
@@ -44,7 +45,7 @@ function navFor(role, dupCount) {
   ];
 }
 
-const CRUMBS = { complaints: 'Complaints', new: 'Report an issue', map: 'Map', duplicates: 'Duplicate review', settings: 'Departments & SLA', notifications: 'Notifications', profile: 'Profile' };
+const CRUMBS = { complaints: 'Complaints', new: 'Report an issue', map: 'Map', duplicates: 'Duplicate review', districts: 'District performance', settings: 'Departments & SLA', notifications: 'Notifications', profile: 'Profile' };
 
 export default function Shell() {
   const { user, logout } = useAuth();
@@ -77,7 +78,7 @@ export default function Shell() {
           <NavLink to="/app/profile"><UserRound aria-hidden />Profile</NavLink>
         </nav>
         <div className="sidebar-foot">
-          <span className="avatar" aria-hidden>{initials(user.name)}</span>
+          <span className="avatar" aria-hidden>{user.avatar_url ? <img src={user.avatar_url} alt="" /> : initials(user.name)}</span>
           <span className="who"><b>{user.name}</b><span>{user.role === 'staff' ? user.department_name : ROLE[user.role]}</span></span>
           <Button variant="ghost" size="sm" icon={LogOut} aria-label="Sign out" onClick={async () => { await logout(); nav('/login'); }} />
         </div>

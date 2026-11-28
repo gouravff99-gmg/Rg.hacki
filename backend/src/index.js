@@ -1,11 +1,11 @@
 import { config } from './config.js';
 import { createApp } from './app.js';
-import { seed, seedDemoComplaints } from './seed.js';
+import { seed, removeDemoComplaints } from './seed.js';
+import { aiEnabled } from './services/ai.js';
 
 if (seed()) console.log('[civitrace] Seeded departments, categories, SLA policies and demo accounts');
-if (config.seedDemo) {
-  const n = seedDemoComplaints();
-  if (n) console.log(`[civitrace] Seeded ${n} demo complaints (marked as demo data)`);
-}
+const cleaned = removeDemoComplaints();
+if (cleaned.complaints) console.log(`[civitrace] Removed ${cleaned.complaints} seeded demo complaints and ${cleaned.notifications} related notifications`);
+console.log(`[civitrace] Complaint drafting assistant: ${aiEnabled() ? 'Claude API' : 'local rule-based (set ANTHROPIC_API_KEY in backend/.env to enable Claude)'}`);
 
 createApp().listen(config.port, () => console.log(`[civitrace] API listening on http://localhost:${config.port}`));

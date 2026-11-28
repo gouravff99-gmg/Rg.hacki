@@ -19,6 +19,7 @@ export const api = {
   post: (u, b = {}) => request('POST', u, b),
   patch: (u, b) => request('PATCH', u, b),
   put: (u, b) => request('PUT', u, b),
+  del: (u) => request('DELETE', u),
   /** multipart upload with progress (fetch has no upload progress) */
   upload(url, formData, onProgress) {
     return new Promise((resolve, reject) => {

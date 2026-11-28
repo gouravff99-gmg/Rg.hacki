@@ -13,7 +13,9 @@ export function setSession(res, user) {
 export const clearSession = (res) => res.clearCookie(COOKIE, { path: '/' });
 
 const userQuery = db.prepare(`
-  SELECT u.id, u.name, u.email, u.role, u.phone, u.department_id, u.is_demo, u.created_at, d.name AS department_name
+  SELECT u.id, u.name, u.email, u.role, u.phone, u.department_id, u.is_demo, u.created_at, d.name AS department_name,
+    u.locality, u.preferred_language,
+    CASE WHEN u.avatar IS NULL THEN NULL ELSE '/api/users/' || u.id || '/avatar?v=' || substr(u.avatar, 8, 8) END AS avatar_url
   FROM users u LEFT JOIN departments d ON d.id = u.department_id WHERE u.id = ?`);
 export const getUser = (id) => userQuery.get(id);
 

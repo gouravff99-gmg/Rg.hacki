@@ -5,6 +5,6 @@ import { fileURLToPath } from 'node:url';
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react()],
-  server: { port: 5173, proxy: { '/api': 'http://localhost:4000' } },
+  server: { port: Number(process.env.WEB_PORT) || 5173, proxy: { '/api': `http://localhost:${process.env.API_PORT || 4000}` } },
   build: { outDir: 'dist', emptyOutDir: true },
 });

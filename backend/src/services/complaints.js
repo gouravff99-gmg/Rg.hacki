@@ -1,6 +1,6 @@
 import { db, now, tx } from '../db.js';
 import { bad, forbidden, notFound } from '../errors.js';
-import { findDuplicates } from './duplicates.js';
+import { findDuplicates, haversine } from './duplicates.js';
 import { notify, adminIds, staffIds } from './notify.js';
 
 export const STATUSES = ['submitted', 'under_review', 'assigned', 'in_progress', 'resolved', 'rejected'];
@@ -52,15 +52,21 @@ const BASE_SELECT = `SELECT c.id, c.code, c.title, c.description, c.status, c.pr
   c.category_id, cat.name AS category_name, cat.slug AS category_slug,
   c.department_id, d.name AS department_name,
   c.citizen_id, u.name AS citizen_name,
+  c.district_id, dist.name AS district_name,
+  c.ai_assisted, c.input_language, c.suggested_priority, c.suggested_department_id, sd.name AS suggested_department_name,
+  (SELECT COUNT(*) FROM complaint_confirmations cc WHERE cc.complaint_id = c.id) AS confirmations,
+  (SELECT MAX(created_at) FROM complaint_confirmations cc WHERE cc.complaint_id = c.id) AS last_confirmed_at,
   ${SLA_SQL()} AS sla_state,
   (SELECT COUNT(*) FROM duplicate_suggestions ds WHERE ds.complaint_id = c.id AND ds.status = 'pending') AS pending_duplicates,
   (SELECT message FROM complaint_events e WHERE e.complaint_id = c.id AND e.visibility = 'public' AND e.message IS NOT NULL ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_update
   FROM complaints c
   JOIN categories cat ON cat.id = c.category_id
   JOIN users u ON u.id = c.citizen_id
-  LEFT JOIN departments d ON d.id = c.department_id`;
+  LEFT JOIN departments d ON d.id = c.department_id
+  LEFT JOIN districts dist ON dist.id = c.district_id
+  LEFT JOIN departments sd ON sd.id = c.suggested_department_id`;
 
-const SORTS = { created_at: 'x.created_at', due_at: 'x.due_at', priority: "CASE x.priority WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END", status: 'x.status', code: 'x.code', title: 'x.title' };
+const SORTS = { pressure: 'x.confirmations', created_at: 'x.created_at', due_at: 'x.due_at', priority: "CASE x.priority WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END", status: 'x.status', code: 'x.code', title: 'x.title' };
 const SLA_STATES = ['on_track', 'at_risk', 'overdue', 'met', 'breached', 'closed'];
 
 export function listComplaints(user, q = {}) {
@@ -75,6 +81,8 @@ export function listComplaints(user, q = {}) {
   if (q.department === 'none') where.push('c.department_id IS NULL');
   else if (q.department) { where.push('c.department_id = :department'); params.department = Number(q.department); }
   if (q.location === '1') where.push('c.lat IS NOT NULL AND c.lng IS NOT NULL');
+  if (q.district === 'none') where.push('c.district_id IS NULL');
+  else if (q.district) { where.push('c.district_id = :district'); params.district = Number(q.district); }
   let sql = `SELECT * FROM (${BASE_SELECT} WHERE ${where.join(' AND ')}) x`;
   if (SLA_STATES.includes(q.sla)) { sql += ' WHERE x.sla_state = :sla'; params.sla = q.sla; }
   const total = db.prepare(`SELECT COUNT(*) AS n FROM (${sql})`).get(params).n;
@@ -102,7 +110,33 @@ export function getDetail(user, code) {
     WHERE e.complaint_id = ? ${internal ? '' : "AND e.visibility = 'public'"} ORDER BY e.created_at ASC, e.id ASC`).all(c.id)
     // Citizens see the role of officials, not their names.
     .map((e) => (internal || e.actor_role === 'citizen' ? e : { ...e, actor_name: e.actor_role === 'admin' ? 'Civic administration' : 'Department official' }));
-  const attachments = db.prepare('SELECT id, kind, original_name, mime, size, created_at FROM attachments WHERE complaint_id = ? ORDER BY id').all(c.id);
+  const attachments = db.prepare(`SELECT a.id, a.kind, a.source, a.original_name, a.mime, a.size, a.created_at, u.role AS uploader_role,
+    ${internal ? 'u.name' : "CASE WHEN u.role = 'citizen' THEN u.name WHEN u.role = 'staff' THEN 'Department official' ELSE 'Civic administration' END"} AS uploader_name
+    FROM attachments a LEFT JOIN users u ON u.id = a.uploader_id WHERE a.complaint_id = ? ORDER BY a.id`).all(c.id);
+  const confirmationList = user.role === 'admin'
+    ? db.prepare(`SELECT cc.id, cc.note, cc.after_resolution, cc.created_at, u.name AS user_name FROM complaint_confirmations cc
+        JOIN users u ON u.id = cc.user_id WHERE cc.complaint_id = ? ORDER BY cc.created_at DESC`).all(c.id)
+    : undefined;
+  const confirmedByMe = !!db.prepare('SELECT 1 FROM complaint_confirmations WHERE complaint_id = ? AND user_id = ?').get(c.id, user.id);
+  const linked = db.prepare(`SELECT code, title, status, created_at FROM complaints WHERE duplicate_of = ? ORDER BY created_at`).all(c.id);
+  const lastDeptUpdate = db.prepare(`SELECT MAX(e.created_at) AS at FROM complaint_events e JOIN users u ON u.id = e.actor_id
+    WHERE e.complaint_id = ? AND u.role IN ('staff','admin') AND e.type IN ('status','note','evidence','assignment')`).get(c.id).at;
+  const firstReport = [c.created_at, ...linked.map((l) => l.created_at)].sort()[0];
+  const accountability = {
+    reports: 1 + linked.length,
+    confirmations: c.confirmations,
+    last_confirmed_at: c.last_confirmed_at,
+    first_reported_at: firstReport,
+    last_department_update_at: lastDeptUpdate,
+    sla_state: c.sla_state,
+  };
+  const open = !['resolved', 'rejected'].includes(c.status);
+  const staleHours = lastDeptUpdate ? (Date.now() - new Date(lastDeptUpdate)) / 3600e3 : (Date.now() - new Date(c.created_at)) / 3600e3;
+  accountability.attention_reasons = [
+    c.sla_state === 'overdue' && 'Past its SLA deadline',
+    open && c.confirmations >= 3 && `${c.confirmations} citizens confirm it is still unresolved`,
+    open && staleHours > 72 && 'No official update in over 72 hours',
+  ].filter(Boolean);
   let duplicates = [];
   if (user.role === 'admin') {
     duplicates = db.prepare(`SELECT ds.id, ds.score, ds.text_score, ds.distance_m, ds.reasons, ds.status, o.code AS candidate_code, o.title AS candidate_title, o.status AS candidate_status, o.created_at AS candidate_created_at
@@ -115,25 +149,35 @@ export function getDetail(user, code) {
     ...rest,
     ...(internal ? { citizen_name } : {}),
     events, attachments, duplicates, duplicate_of: duplicateOf,
+    confirmation_list: confirmationList, confirmed_by_me: confirmedByMe, linked_reports: linked, accountability,
+    original_text: internal || c.citizen_id === user.id ? db.prepare('SELECT original_text FROM complaints WHERE id = ?').get(c.id).original_text : undefined,
     sla_hours: slaHours(c.priority),
     allowed_transitions: Object.entries(TRANSITIONS[c.status] || {}).filter(([, roles]) => roles.includes(user.role)).map(([s]) => s),
   };
 }
 
-const insAttachment = db.prepare('INSERT INTO attachments (complaint_id, uploader_id, kind, stored_name, original_name, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+const insAttachmentStmt = db.prepare('INSERT INTO attachments (complaint_id, uploader_id, kind, stored_name, original_name, mime, size, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+const insAttachment = { run: (cid, uid, kind, f, t) => insAttachmentStmt.run(cid, uid, kind, f.stored_name, f.original_name, f.mime, f.size, f.source === 'camera' ? 'camera' : 'upload', t) };
 
 export function createComplaint(user, input, files = []) {
   const category = db.prepare('SELECT * FROM categories WHERE id = ? AND active = 1').get(input.category_id);
   if (!category) throw bad('Please choose a valid category', { field: 'category_id' });
-  const t = input.created_at || now(); // created_at override is only used by the demo seeder
+  if (input.district_id && !db.prepare('SELECT 1 FROM districts WHERE id = ?').get(input.district_id)) throw bad('Please choose a valid district', { field: 'district_id' });
+  if (input.suggested_department_id && !db.prepare('SELECT 1 FROM departments WHERE id = ?').get(input.suggested_department_id)) throw bad('Unknown department', { field: 'suggested_department_id' });
+  const t = input.created_at || now(); // created_at override is only used by tests
+  // Priority and assignment stay administrative decisions: AI/citizen suggestions are stored separately for the admin to review.
   const priority = category.default_priority;
   return tx(() => {
     const code = nextCode(new Date(t).getUTCFullYear());
-    const { lastInsertRowid } = db.prepare(`INSERT INTO complaints (code, title, description, category_id, citizen_id, priority, status, address, lat, lng, is_demo, created_at, updated_at, due_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?)`).run(code, input.title, input.description, category.id, user.id, priority, input.address ?? null, input.lat ?? null, input.lng ?? null, input.is_demo ? 1 : 0, t, t, addHours(t, slaHours(priority)));
+    const { lastInsertRowid } = db.prepare(`INSERT INTO complaints (code, title, description, category_id, citizen_id, priority, status, address, lat, lng, is_demo,
+      district_id, original_text, input_language, ai_assisted, suggested_department_id, suggested_priority, created_at, updated_at, due_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(code, input.title, input.description, category.id, user.id, priority,
+      input.address ?? null, input.lat ?? null, input.lng ?? null, input.is_demo ? 1 : 0,
+      input.district_id ?? null, input.original_text ?? null, input.input_language ?? null, input.ai_assisted ? 1 : 0,
+      input.suggested_department_id ?? null, input.suggested_priority ?? null, t, t, addHours(t, slaHours(priority)));
     const id = Number(lastInsertRowid);
     addEvent({ complaint_id: id, type: 'status', to_status: 'submitted', message: 'Complaint submitted', actor_id: user.id, created_at: t });
-    for (const f of files) insAttachment.run(id, user.id, 'evidence', f.stored_name, f.original_name, f.mime, f.size, t);
+    for (const f of files) insAttachment.run(id, user.id, 'evidence', f, t);
     // Duplicate suggestions against non-rejected complaints from the last 90 days. Never auto-rejects: admins review.
     const pool = db.prepare(`SELECT id, title, description, category_id, lat, lng FROM complaints
       WHERE id != ? AND status != 'rejected' AND duplicate_of IS NULL AND created_at >= ?`).all(id, addHours(t, -90 * 24));
@@ -217,7 +261,7 @@ export function addResolutionEvidence(user, code, files) {
   if (!files.length) throw bad('Please attach at least one file');
   tx(() => {
     const t = now();
-    for (const f of files) insAttachment.run(c.id, user.id, 'resolution', f.stored_name, f.original_name, f.mime, f.size, t);
+    for (const f of files) insAttachment.run(c.id, user.id, 'resolution', f, t);
     touch(c.id);
     addEvent({ complaint_id: c.id, type: 'evidence', message: `${files.length} resolution evidence file${files.length > 1 ? 's' : ''} uploaded`, actor_id: user.id, created_at: t });
   });
@@ -299,5 +343,129 @@ export function stats(user) {
     avgResolutionHours: res.avg_hours === null ? null : Math.round(res.avg_hours * 10) / 10,
     resolvedCount: res.n,
     byStatus, byCategory, byDepartment, trend, activity, pendingDuplicates,
+    topConfirmed: internal ? all(`SELECT c.code, c.title, c.status, d.name AS department_name, COUNT(cc.id) AS confirmations, MAX(cc.created_at) AS last_confirmed_at
+      FROM complaints c JOIN complaint_confirmations cc ON cc.complaint_id = c.id LEFT JOIN departments d ON d.id = c.department_id
+      WHERE ${W} AND c.status NOT IN ('rejected') GROUP BY c.id ORDER BY confirmations DESC, last_confirmed_at DESC LIMIT 5`) : [],
   };
+}
+
+/* ===================== v2: districts, confirmations, community, similar, heatmap ===================== */
+
+export function setDistrict(user, code, districtId) {
+  if (user.role !== 'admin') throw forbidden();
+  const c = loadForUser(user, code);
+  const d = districtId ? db.prepare('SELECT id, name FROM districts WHERE id = ?').get(districtId) : null;
+  if (districtId && !d) throw bad('District not found', { field: 'district_id' });
+  if ((c.district_id ?? null) === (d?.id ?? null)) return;
+  tx(() => {
+    touch(c.id, ', district_id = :d', { d: d?.id ?? null });
+    addEvent({ complaint_id: c.id, type: 'note', message: d ? `District set to ${d.name}` : 'District cleared', visibility: 'internal', actor_id: user.id });
+  });
+}
+
+const publicComplaint = (code) => db.prepare('SELECT id, code, title, status, citizen_id, department_id FROM complaints WHERE code = ?').get(String(code));
+
+/** "Still broken" confirmation by a citizen. One per citizen per complaint (enforced by a UNIQUE constraint). */
+export function confirmUnresolved(user, code, note) {
+  if (user.role !== 'citizen') throw forbidden('Only citizens can confirm that an issue is still unresolved');
+  const c = publicComplaint(code);
+  if (!c) throw notFound('Complaint not found');
+  if (c.status === 'rejected') throw bad('This complaint was closed by the administration');
+  const own = c.citizen_id === user.id;
+  if (own && c.status !== 'resolved') throw bad('You reported this issue. Other citizens can confirm it; you can add a reply on your complaint instead.');
+  const afterResolution = c.status === 'resolved' ? 1 : 0;
+  const t = now();
+  try {
+    db.prepare('INSERT INTO complaint_confirmations (complaint_id, user_id, note, after_resolution, created_at) VALUES (?, ?, ?, ?, ?)').run(c.id, user.id, note || null, afterResolution, t);
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw bad('You have already confirmed this issue');
+    throw e;
+  }
+  const count = db.prepare('SELECT COUNT(*) AS n FROM complaint_confirmations WHERE complaint_id = ?').get(c.id).n;
+  const what = afterResolution ? 'reports the problem is NOT fixed after resolution' : 'confirms the problem is still unresolved';
+  const recipients = c.department_id ? [...staffIds(c.department_id), ...adminIds()] : adminIds();
+  notify(recipients, c.id, `${c.code}: a citizen ${what}`, `${count} unique confirmation${count > 1 ? 's' : ''} so far.${note ? ` Note: ${note}` : ''}`, t);
+  if (!own) notify([c.citizen_id], c.id, `Another citizen confirmed ${c.code}`, `${count} citizen${count > 1 ? 's have' : ' has'} confirmed this issue is still unresolved.`, t);
+  return { confirmations: count };
+}
+
+export function withdrawConfirmation(user, code) {
+  const c = publicComplaint(code);
+  if (!c) throw notFound('Complaint not found');
+  db.prepare('DELETE FROM complaint_confirmations WHERE complaint_id = ? AND user_id = ?').run(c.id, user.id);
+  return { confirmations: db.prepare('SELECT COUNT(*) AS n FROM complaint_confirmations WHERE complaint_id = ?').get(c.id).n };
+}
+
+// Public projection for citizens: no reporter identity, description, evidence or internal data.
+const COMMUNITY_SELECT = `SELECT c.id, c.code, c.title, c.status, c.address, c.lat, c.lng, c.created_at, c.resolved_at,
+  cat.name AS category_name, cat.slug AS category_slug, d.name AS department_name,
+  (SELECT COUNT(*) FROM complaint_confirmations cc WHERE cc.complaint_id = c.id) AS confirmations,
+  (SELECT MAX(created_at) FROM complaint_confirmations cc WHERE cc.complaint_id = c.id) AS last_confirmed_at,
+  EXISTS (SELECT 1 FROM complaint_confirmations cc WHERE cc.complaint_id = c.id AND cc.user_id = :me) AS confirmed_by_me,
+  (c.citizen_id = :me) AS mine
+  FROM complaints c JOIN categories cat ON cat.id = c.category_id LEFT JOIN departments d ON d.id = c.department_id`;
+const shapeCommunity = ({ id, ...r }) => ({ ...r, confirmed_by_me: !!r.confirmed_by_me, mine: !!r.mine });
+
+/** Open (or resolved in the last 30 days) located complaints, optionally within radius_km of lat/lng. */
+export function communityComplaints(user, q = {}) {
+  const params = { me: user.id, since: addHours(now(), -30 * 24) };
+  const where = ["c.status != 'rejected'", 'c.duplicate_of IS NULL', 'c.lat IS NOT NULL', "(c.status != 'resolved' OR c.resolved_at >= :since)"];
+  if (q.category) { where.push('c.category_id = :category'); params.category = Number(q.category); }
+  let rows = db.prepare(`${COMMUNITY_SELECT} WHERE ${where.join(' AND ')} ORDER BY c.created_at DESC LIMIT 500`).all(params);
+  const lat = Number(q.lat), lng = Number(q.lng);
+  if (q.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng)) {
+    const r = Math.min(Math.max(Number(q.radius_km) || 5, 0.1), 50) * 1000;
+    rows = rows.map((x) => ({ ...x, distance_m: Math.round(haversine({ lat, lng }, x)) })).filter((x) => x.distance_m <= r).sort((a, b) => a.distance_m - b.distance_m);
+  }
+  return rows.map(shapeCommunity);
+}
+
+/** Similar open reports for a draft, so citizens can confirm an existing report. Read-only; never blocks submission. */
+export function similarComplaints(user, input) {
+  const pool = db.prepare(`SELECT id, title, description, category_id, lat, lng FROM complaints
+    WHERE status NOT IN ('rejected','resolved') AND duplicate_of IS NULL AND created_at >= ?`).all(addHours(now(), -90 * 24));
+  const hits = findDuplicates({ title: input.title, description: input.description, category_id: input.category_id, lat: input.lat ?? null, lng: input.lng ?? null }, pool, { limit: 3 });
+  return hits.map((h) => ({
+    ...shapeCommunity(db.prepare(`${COMMUNITY_SELECT} WHERE c.id = :id`).get({ me: user.id, id: h.id })),
+    score: h.score, reasons: h.reasons, distance_m: h.distance_m,
+  }));
+}
+
+/**
+ * Grid-binned complaint concentration from real coordinates; complaints without coordinates are counted separately.
+ * measure: all | open | overdue. Levels: high >= max(3, 67% of busiest cell); moderate >= max(2, 34%); otherwise low.
+ * Officials see the (scoped) complaints inside each cell; citizens get aggregated counts only.
+ */
+export function heatmap(user, q = {}) {
+  const official = user.role !== 'citizen';
+  const scope = official ? scopeFor(user) : { sql: '1=1', params: {} };
+  const params = { ...scope.params, now: now() };
+  const where = [scope.sql, "c.status != 'rejected'"];
+  if (q.category) { where.push('c.category_id = :category'); params.category = Number(q.category); }
+  if (q.from) { where.push('c.created_at >= :from'); params.from = new Date(String(q.from)).toISOString(); }
+  if (q.to) { where.push('c.created_at < :to'); params.to = new Date(new Date(String(q.to)).getTime() + 86400e3).toISOString(); }
+  const rows = db.prepare(`SELECT c.code, c.title, c.status, c.lat, c.lng, c.due_at FROM complaints c WHERE ${where.join(' AND ')}`).all(params);
+  const isOpen = (r) => r.status !== 'resolved';
+  const isOverdue = (r) => isOpen(r) && r.due_at < params.now;
+  const measure = ['open', 'overdue'].includes(q.measure) ? q.measure : 'all';
+  const keep = measure === 'open' ? isOpen : measure === 'overdue' ? isOverdue : () => true;
+  const totals = { all: rows.length, open: rows.filter(isOpen).length, overdue: rows.filter(isOverdue).length };
+  const chosen = rows.filter(keep);
+  const located = chosen.filter((r) => r.lat !== null && r.lng !== null);
+  const cellM = Math.min(Math.max(Number(q.cell_m) || 500, 100), 20000);
+  const meanLat = located.length ? located.reduce((s, r) => s + r.lat, 0) / located.length : 0;
+  const dLat = cellM / 111320, dLng = cellM / (111320 * Math.max(Math.cos((meanLat * Math.PI) / 180), 0.01));
+  const cells = new Map();
+  for (const r of located) {
+    const i = Math.floor(r.lat / dLat), j = Math.floor(r.lng / dLng);
+    const k = `${i}:${j}`;
+    if (!cells.has(k)) cells.set(k, { south: i * dLat, west: j * dLng, north: (i + 1) * dLat, east: (j + 1) * dLng, n: 0, items: [] });
+    const cell = cells.get(k);
+    cell.n += 1;
+    cell.items.push({ code: r.code, title: r.title, status: r.status, overdue: isOverdue(r) });
+  }
+  const max = Math.max(0, ...[...cells.values()].map((c) => c.n));
+  const highMin = Math.max(3, Math.ceil(0.67 * max)), modMin = Math.max(2, Math.ceil(0.34 * max));
+  const out = [...cells.values()].map(({ items, ...c }) => ({ ...c, level: c.n >= highMin ? 'high' : c.n >= modMin ? 'moderate' : 'low', ...(official ? { items } : {}) }));
+  return { measure, cell_m: cellM, totals, located: located.length, unlocated: chosen.length - located.length, thresholds: { moderate: modMin, high: highMin }, cells: out };
 }

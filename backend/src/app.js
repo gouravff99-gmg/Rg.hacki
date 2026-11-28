@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { authenticate } from './auth.js';
 import { HttpError } from './errors.js';
 import { uploadErrors } from './uploads.js';
-import authRoutes from './routes/auth.js';
+import authRoutes, { avatars } from './routes/auth.js';
 import complaintRoutes, { attachments } from './routes/complaints.js';
 import adminRoutes from './routes/admin.js';
 
@@ -26,6 +26,7 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/complaints', complaintRoutes);
   app.use('/api/attachments', attachments);
+  app.use('/api/users', avatars);
   app.use('/api', adminRoutes);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not found')));
   app.use(uploadErrors);

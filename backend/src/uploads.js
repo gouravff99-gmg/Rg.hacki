@@ -21,18 +21,35 @@ export const upload = multer({
 
 const safeName = (n) => path.basename(String(n)).replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'file';
 
-/** Validates multer memory files and writes them to disk with random names. Returns attachment rows. */
-export function persistFiles(files = []) {
+/**
+ * Validates multer memory files and writes them to disk with random names. Returns attachment rows.
+ * sources[i] is the client-declared capture method ('camera' | 'upload') for files[i]; it is context only, not proof of authenticity.
+ */
+export function persistFiles(files = [], sources = []) {
   const prepared = files.map((f) => {
     const type = detectType(f.buffer);
     if (!type) throw bad(`"${safeName(f.originalname)}" is not an allowed file type. Use JPG, PNG, WEBP or PDF.`, { field: 'files' });
     return { f, type };
   });
-  return prepared.map(({ f, type }) => {
+  return prepared.map(({ f, type }, i) => {
     const stored = `${crypto.randomUUID()}.${type.ext}`;
     fs.writeFileSync(path.join(config.uploadDir, stored), f.buffer, { flag: 'wx' });
-    return { stored_name: stored, original_name: safeName(f.originalname), mime: type.mime, size: f.size };
+    return { stored_name: stored, original_name: safeName(f.originalname), mime: type.mime, size: f.size, source: sources[i] === 'camera' && type.mime.startsWith('image/') ? 'camera' : 'upload' };
   });
+}
+
+export const parseSources = (v) => { try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+
+export const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+
+/** Avatar: images only (by content), max 2 MB. Returns stored filename. */
+export function persistAvatar(file) {
+  if (!file) throw bad('Choose an image', { field: 'avatar' });
+  const type = detectType(file.buffer);
+  if (!type || !type.mime.startsWith('image/')) throw bad('Profile photo must be a JPG, PNG or WEBP image', { field: 'avatar' });
+  const stored = `avatar-${crypto.randomUUID()}.${type.ext}`;
+  fs.writeFileSync(path.join(config.uploadDir, stored), file.buffer, { flag: 'wx' });
+  return stored;
 }
 
 export function removeFiles(rows) {
@@ -42,7 +59,7 @@ export function removeFiles(rows) {
 // Converts multer errors into friendly 400s.
 export function uploadErrors(err, _req, _res, next) {
   if (err instanceof multer.MulterError) {
-    const msg = err.code === 'LIMIT_FILE_SIZE' ? `Each file must be ${config.maxUploadBytes / 1024 / 1024} MB or smaller`
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? (err.field === 'avatar' ? 'Profile photo must be 2 MB or smaller' : `Each file must be ${config.maxUploadBytes / 1024 / 1024} MB or smaller`)
       : err.code === 'LIMIT_FILE_COUNT' ? `At most ${config.maxFiles} files are allowed` : err.message;
     return next(bad(msg, { field: 'files' }));
   }

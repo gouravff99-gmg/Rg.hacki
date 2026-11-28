@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom';
 import {
-  Inbox, Eye, Wrench, CheckCircle2, TimerOff, Gauge, Layers, PlusCircle, Copy, ArrowRight, Activity, ListChecks,
+  Inbox, Eye, Wrench, CheckCircle2, TimerOff, Gauge, Layers, PlusCircle, Copy, ArrowRight, Activity, ListChecks, Users,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi } from '../lib/hooks.js';
 import { ago, hours, dueText } from '../lib/format.js';
 import { Metric, Skeleton, Empty, StatusBadge, SlaTag, Priority, DemoBadge } from '../components/ui.jsx';
 import { BarList, StatusStack, TrendChart } from '../components/Charts.jsx';
+import { ComplaintMap } from '../components/MapView.jsx';
+import { HeatPanel, HeatLegend, useHeat } from '../components/Heat.jsx';
 
 function ActivityFeed({ items }) {
   if (!items?.length) return <Empty icon={Activity} title="No activity yet">Updates on complaints will appear here.</Empty>;
@@ -107,6 +109,21 @@ function SlaBreakdown({ sla }) {
   );
 }
 
+function Hotspots() {
+  const heat = useHeat({ measure: 'open', cell_m: '1000' });
+  const { meta } = useAuth();
+  return (
+    <Card title="Issue hotspots" action={<Link to="/app/map" className="btn btn-sm btn-ghost">Open map <ArrowRight className="nudge" aria-hidden /></Link>}>
+      <div className="stack-sm">
+        <HeatPanel heat={heat} categories={meta?.categories || []} />
+        <ComplaintMap mode="heat" cells={heat.data?.cells || []} onCell={heat.setCell} height={300} />
+        {heat.cell && <div className="small"><b>{heat.cell.n}</b> in this area: {heat.cell.items?.map((x) => <Link key={x.code} to={`/app/complaints/${x.code}`} className="code-pill" style={{ marginRight: 8 }}>{x.code}</Link>)}</div>}
+        <HeatLegend data={heat.data} />
+      </div>
+    </Card>
+  );
+}
+
 function Admin({ s }) {
   const t = s?.totals;
   return (
@@ -130,6 +147,21 @@ function Admin({ s }) {
       <div className="grid g-2-1 stagger" style={{ marginBottom: 16 }}>
         <Card title="Complaint trend · last 30 days">{s ? <TrendChart data={s.trend} /> : <Skeleton h={220} />}</Card>
         <Card title="SLA condition">{s ? <SlaBreakdown sla={s.sla} /> : <Skeleton h={180} />}</Card>
+      </div>
+      <div className="grid g-2-1 stagger" style={{ marginBottom: 16, alignItems: 'start' }}>
+        <Hotspots />
+        <Card title="Most confirmed “still broken”" pad={false}>
+          {!s?.topConfirmed?.length ? <Empty icon={Users} title="No confirmations yet">When citizens confirm an open problem is still unresolved, the most-confirmed complaints appear here.</Empty>
+            : s.topConfirmed.map((x) => (
+              <Link key={x.code} to={`/app/complaints/${x.code}`} className="list-row">
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="small" style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.title}</div>
+                  <div className="small muted"><span className="code-pill">{x.code}</span> · {x.department_name || 'Unassigned'} · last {ago(x.last_confirmed_at)}</div>
+                </div>
+                <span className="chip"><Users aria-hidden />{x.confirmations}</span>
+              </Link>
+            ))}
+        </Card>
       </div>
       <div className="grid g-1-1 stagger" style={{ marginBottom: 16 }}>
         <Card title="Complaints by category">{s ? <BarList rows={s.byCategory} /> : <Skeleton h={200} />}</Card>

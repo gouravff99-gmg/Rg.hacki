@@ -14,6 +14,7 @@ import ComplaintDetail from './pages/ComplaintDetail.jsx';
 import MapPage from './pages/MapPage.jsx';
 import Duplicates from './pages/Duplicates.jsx';
 import Settings from './pages/Settings.jsx';
+import Districts from './pages/Districts.jsx';
 import { Notifications, Profile } from './pages/Account.jsx';
 
 function Protected({ roles, children }) {
@@ -47,6 +48,7 @@ createRoot(document.getElementById('root')).render(
               <Route path="map" element={<MapPage />} />
               <Route path="duplicates" element={<Protected roles={['admin']}><Duplicates /></Protected>} />
               <Route path="settings" element={<Protected roles={['admin']}><Settings /></Protected>} />
+              <Route path="districts" element={<Protected roles={['admin']}><Districts /></Protected>} />
               <Route path="notifications" element={<Notifications />} />
               <Route path="profile" element={<Profile />} />
             </Route>

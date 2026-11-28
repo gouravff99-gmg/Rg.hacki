@@ -119,6 +119,41 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
 `);
 
+// ---- v2 additive migrations (safe on existing databases; never drops data) ----
+db.exec(`
+CREATE TABLE IF NOT EXISTS districts (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS complaint_confirmations (
+  id INTEGER PRIMARY KEY,
+  complaint_id INTEGER NOT NULL REFERENCES complaints(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  note TEXT,
+  after_resolution INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE (complaint_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_confirmations_complaint ON complaint_confirmations(complaint_id);
+`);
+
+function addColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+addColumn('users', 'avatar', 'TEXT');
+addColumn('users', 'locality', 'TEXT');
+addColumn('users', 'preferred_language', "TEXT NOT NULL DEFAULT 'en'");
+addColumn('complaints', 'district_id', 'INTEGER REFERENCES districts(id) ON DELETE SET NULL');
+addColumn('complaints', 'original_text', 'TEXT');
+addColumn('complaints', 'input_language', 'TEXT');
+addColumn('complaints', 'ai_assisted', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('complaints', 'suggested_department_id', 'INTEGER REFERENCES departments(id) ON DELETE SET NULL');
+addColumn('complaints', 'suggested_priority', 'TEXT');
+addColumn('attachments', 'source', "TEXT NOT NULL DEFAULT 'upload'");
+db.exec('CREATE INDEX IF NOT EXISTS idx_complaints_district ON complaints(district_id)');
+
 export const now = () => new Date().toISOString();
 
 export function tx(fn) {

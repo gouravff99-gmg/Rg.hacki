@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search, ArrowUpDown, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Inbox, Copy, Send, Eye, UserCheck, Wrench,
-  CheckCircle2, XCircle, MessageSquare, Flag, Paperclip, StickyNote, HelpCircle, UploadCloud, X, FileText,
+  CheckCircle2, XCircle, MessageSquare, Flag, Paperclip, StickyNote, HelpCircle, UploadCloud, X, FileText, Camera, Users,
 } from 'lucide-react';
+import { CameraCapture } from './Capture.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { qs } from '../lib/api.js';
 import { STATUS, SLA, date, dateTime, dueText, fileSize } from '../lib/format.js';
 import { StatusBadge, Priority, SlaTag, DemoBadge, Skeleton, Empty, Button } from './ui.jsx';
 
-const FILTER_KEYS = ['q', 'status', 'category', 'department', 'priority', 'sla', 'sort', 'order', 'page'];
+const FILTER_KEYS = ['q', 'status', 'category', 'department', 'district', 'priority', 'sla', 'sort', 'order', 'page'];
 
 /** Searchable, filterable, sortable, paginated complaints table. Filters live in the URL so views are shareable. */
 export function ComplaintTable({ pageSize = 15, emptyAction }) {
@@ -33,7 +34,7 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
     const Icon = f.sort === col ? (f.order === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
     return <th className={cls} aria-sort={f.sort === col ? (f.order === 'asc' ? 'ascending' : 'descending') : undefined}><button onClick={() => sortBy(col)}>{children}<Icon aria-hidden /></button></th>;
   };
-  const active = ['q', 'status', 'category', 'department', 'priority', 'sla'].some((k) => f[k]);
+  const active = ['q', 'status', 'category', 'department', 'district', 'priority', 'sla'].some((k) => f[k]);
   const pages = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1;
   const page = Number(f.page) || 1;
 
@@ -61,6 +62,13 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
             {meta?.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         )}
+        {user.role === 'admin' && (
+          <select className="select select-sm" value={f.district} onChange={(e) => set({ district: e.target.value })} aria-label="Filter by district">
+            <option value="">All districts</option>
+            <option value="none">No district</option>
+            {meta?.districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        )}
         {!isCitizen && <>
           <select className="select select-sm" value={f.priority} onChange={(e) => set({ priority: e.target.value })} aria-label="Filter by priority">
             <option value="">All priorities</option>
@@ -83,6 +91,7 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
               {!isCitizen && <th className="hide-sm">Citizen</th>}
               <th className="hide-sm">Department</th>
               {!isCitizen && <SortH col="priority">Priority</SortH>}
+              {!isCitizen && <SortH col="pressure" cls="hide-sm">Confirms</SortH>}
               <SortH col="status">Status</SortH>
               <SortH col="created_at" cls="hide-sm">Submitted</SortH>
               <SortH col="due_at">SLA</SortH>
@@ -90,7 +99,7 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
           </thead>
           <tbody>
             {loading && !data && [...Array(6)].map((_, i) => (
-              <tr key={i}>{[...Array(isCitizen ? 6 : 8)].map((__, j) => <td key={j}><Skeleton h={14} w={j === 1 ? '80%' : '60%'} /></td>)}</tr>
+              <tr key={i}>{[...Array(isCitizen ? 6 : 9)].map((__, j) => <td key={j}><Skeleton h={14} w={j === 1 ? '80%' : '60%'} /></td>)}</tr>
             ))}
             {data?.items.map((c) => (
               <tr key={c.id} onClick={() => navigate(`/app/complaints/${c.code}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/app/complaints/${c.code}`)} tabIndex={0}>
@@ -101,11 +110,13 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
                     <span className="show-sm code-pill">{c.code}</span>{c.category_name}
                     {c.is_demo ? <DemoBadge /> : null}
                     {c.pending_duplicates > 0 && !isCitizen && <span className="chip" title="Possible duplicate awaiting review"><Copy aria-hidden />Possible duplicate</span>}
+                    {c.confirmations > 0 && <span className="chip" title="Unique citizens confirming it is still unresolved"><Users aria-hidden />{c.confirmations} still broken</span>}
                   </div>
                 </td>
                 {!isCitizen && <td className="nowrap hide-sm">{c.citizen_name}</td>}
                 <td className="nowrap hide-sm">{c.department_name || <span className="muted">Unassigned</span>}</td>
                 {!isCitizen && <td><Priority value={c.priority} /></td>}
+                {!isCitizen && <td className="hide-sm" style={{ fontVariantNumeric: 'tabular-nums' }}>{c.confirmations || <span className="muted">0</span>}</td>}
                 <td><StatusBadge status={c.status} /></td>
                 <td className="nowrap muted hide-sm">{date(c.created_at)}</td>
                 <td><SlaTag state={c.sla_state} short /><div className="t-sub">{dueText(c)}</div></td>
@@ -179,10 +190,18 @@ export function Progress({ status }) {
 
 /* ---------- File drop with client-side checks (server re-validates by content) ---------- */
 const ACCEPT = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-export function FileDrop({ files, onChange, max = 4, maxBytes = 5 * 1024 * 1024 }) {
+
+/** Appends files plus their capture source ('camera' | 'upload') to a FormData in matching order. */
+export function appendFiles(fd, files) {
+  files.forEach((f) => fd.append('files', f));
+  if (files.length) fd.append('sources', JSON.stringify(files.map((f) => f.civSource || 'upload')));
+}
+
+export function FileDrop({ files, onChange, max = 4, maxBytes = 5 * 1024 * 1024, cameraLabel = 'Capture live photo' }) {
   const input = useRef(null);
   const [over, setOver] = useState(false);
   const [err, setErr] = useState('');
+  const [camera, setCamera] = useState(false);
   const [urls, setUrls] = useState([]);
   useEffect(() => {
     const u = files.map((f) => (f.type.startsWith('image/') ? URL.createObjectURL(f) : null));
@@ -211,12 +230,18 @@ export function FileDrop({ files, onChange, max = 4, maxBytes = 5 * 1024 * 1024 
         <div className="muted small">JPG, PNG, WEBP or PDF · up to {max} files · {maxBytes / 1024 / 1024} MB each</div>
         <input ref={input} type="file" hidden multiple accept={ACCEPT.join(',')} onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
       </div>
+      <div className="row wrap">
+        <Button size="sm" icon={Camera} onClick={() => setCamera(true)} disabled={files.length >= max}>{cameraLabel}</Button>
+        <span className="small muted">Live capture and uploaded files are labelled separately.</span>
+      </div>
+      <CameraCapture open={camera} onClose={() => setCamera(false)} onCapture={(f) => add([f])} />
       {err && <span className="error small" role="alert" style={{ color: 'var(--critical)' }}>{err}</span>}
       {files.length > 0 && (
         <div className="thumbs">
           {files.map((f, i) => (
             <div className="thumb" key={`${f.name}-${i}`}>
               {urls[i] ? <img src={urls[i]} alt="" /> : <FileText size={24} aria-hidden />}
+              <span className="src-tag">{f.civSource === 'camera' ? 'Live capture' : 'Uploaded'}</span>
               <span className="fname">{f.name} · {fileSize(f.size)}</span>
               <button type="button" className="remove" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((_, j) => j !== i))}><X aria-hidden /></button>
             </div>
