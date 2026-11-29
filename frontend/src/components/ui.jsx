@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { STATUS, SLA } from '../lib/format.js';
 
+import { t } from '../lib/i18n.jsx';
 export function Button({ variant, size, loading, icon: Icon, children, className = '', ...rest }) {
   const cls = ['btn', variant && `btn-${variant}`, size && `btn-${size}`, !children && 'btn-icon', className].filter(Boolean).join(' ');
   return (
@@ -19,13 +20,13 @@ export function Button({ variant, size, loading, icon: Icon, children, className
 const STATUS_ICON = { submitted: Send, under_review: Eye, assigned: UserCheck, in_progress: Wrench, resolved: CheckCircle2, rejected: XCircle };
 export function StatusBadge({ status }) {
   const Icon = STATUS_ICON[status] || Circle;
-  return <span className={`badge st-${status}`}><Icon aria-hidden />{STATUS[status] || status}</span>;
+  return <span className={`badge st-${status}`}><Icon aria-hidden />{t(STATUS[status] || status)}</span>;
 }
 
 export function Priority({ value }) {
   return (
-    <span className={`prio prio-${value}`} title={`${value} priority`}>
-      <span className={`prio-bars prio-${value}`} aria-hidden><i /><i /><i /><i /></span>{value}
+    <span className={`prio prio-${value}`} title={t('{p} priority', { p: t(value) })}>
+      <span className={`prio-bars prio-${value}`} aria-hidden><i /><i /><i /><i /></span>{t(value)}
     </span>
   );
 }
@@ -34,10 +35,10 @@ const SLA_ICON = { on_track: Clock, at_risk: AlertTriangle, overdue: TimerOff, m
 export function SlaTag({ state, short }) {
   const Icon = SLA_ICON[state] || Clock;
   const label = short ? { on_track: 'On track', at_risk: 'At risk', overdue: 'Overdue', met: 'Met', breached: 'Late', closed: 'Closed' }[state] : SLA[state];
-  return <span className={`sla sla-${state}`}><Icon aria-hidden />{label}</span>;
+  return <span className={`sla sla-${state}`}><Icon aria-hidden />{t(label)}</span>;
 }
 
-export const DemoBadge = () => <span className="badge badge-demo" title="Seeded demonstration record, not a real report">Demo</span>;
+export const DemoBadge = () => <span className="badge badge-demo" title={t('Seeded demonstration record, not a real report')}>{t('Demo')}</span>;
 
 export function Field({ label, hint, error, children, htmlFor }) {
   return (
@@ -64,11 +65,24 @@ export function Empty({ icon: Icon, title, children, action }) {
   );
 }
 
+/** Counts a number up from 0 once (ease-out, ~0.9 s). Non-numbers and reduced-motion users get the value immediately. */
+export function CountUp({ value }) {
+  const [shown, setShown] = useState(typeof value === 'number' ? 0 : value);
+  useEffect(() => {
+    if (typeof value !== 'number' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setShown(value); return undefined; }
+    let raf; const start = performance.now(), dur = 900;
+    const step = (now) => { const p = Math.min(1, (now - start) / dur); setShown(Math.round(value * (1 - (1 - p) ** 3))); if (p < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{shown}</>;
+}
+
 export function Metric({ icon: Icon, label, value, unit, foot, tone, loading }) {
   return (
     <div className={`card metric ${tone || ''}`}>
       <div className="label">{Icon && <Icon aria-hidden />}{label}</div>
-      {loading ? <Skeleton h={34} w="50%" style={{ marginTop: 10 }} /> : <div className="value">{value}{unit && <small>{unit}</small>}</div>}
+      {loading ? <Skeleton h={34} w="50%" style={{ marginTop: 10 }} /> : <div className="value"><CountUp value={value} />{unit && <small>{unit}</small>}</div>}
       {foot && <div className="m-foot">{foot}</div>}
     </div>
   );
@@ -83,7 +97,7 @@ export function CopyId({ code }) {
       await navigator.clipboard.writeText(code);
       setDone(true);
       setTimeout(() => setDone(false), 1600);
-    } catch { toast.error('Copy failed', 'Select the ID and copy it manually.'); }
+    } catch { toast.error(t('Copy failed'), t('Select the ID and copy it manually.')); }
   };
   return (
     <button className={`copy${done ? ' done' : ''}`} onClick={copy} aria-label={`Copy complaint ID ${code}`}>
@@ -126,7 +140,7 @@ export function Modal({ open, onClose, title, description, children, footer, wid
             <h2 id={titleId}>{title}</h2>
             {description && <p>{description}</p>}
           </div>
-          <Button variant="ghost" size="sm" icon={X} onClick={onClose} aria-label="Close dialog" />
+          <Button variant="ghost" size="sm" icon={X} onClick={onClose} aria-label={t('Close dialog')} />
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -139,7 +153,7 @@ export function Modal({ open, onClose, title, description, children, footer, wid
 export function Confirm({ open, onClose, onConfirm, title, children, confirmLabel = 'Confirm', danger, loading }) {
   return (
     <Modal open={open} onClose={onClose} title={title} footer={<>
-      <Button onClick={onClose}>Cancel</Button>
+      <Button onClick={onClose}>{t('Cancel')}</Button>
       <Button variant={danger ? 'accent' : 'primary'} loading={loading} onClick={onConfirm} data-autofocus>{confirmLabel}</Button>
     </>}>
       <p className="muted">{children}</p>
@@ -154,17 +168,17 @@ export function ToastProvider({ children }) {
   const push = useCallback((kind, title, body) => {
     const id = Math.random().toString(36).slice(2);
     setItems((l) => [...l.slice(-3), { id, kind, title, body }]);
-    setTimeout(() => setItems((l) => l.filter((t) => t.id !== id)), 4200);
+    setTimeout(() => setItems((l) => l.filter((it) => it.id !== id)), 4200);
   }, []);
-  const api = useRef({ success: (t, b) => push('success', t, b), error: (t, b) => push('error', t, b) }).current;
+  const api = useRef({ success: (title, b) => push('success', title, b), error: (title, b) => push('error', title, b) }).current;
   return (
     <ToastCtx.Provider value={api}>
       {children}
       <div className="toasts" role="status" aria-live="polite">
-        {items.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>
-            {t.kind === 'success' ? <CheckCircle2 aria-hidden /> : <AlertCircle aria-hidden />}
-            <div><b>{t.title}</b>{t.body && <span>{t.body}</span>}</div>
+        {items.map((it) => (
+          <div key={it.id} className={`toast ${it.kind}`}>
+            {it.kind === 'success' ? <CheckCircle2 aria-hidden /> : <AlertCircle aria-hidden />}
+            <div><b>{it.title}</b>{it.body && <span>{it.body}</span>}</div>
           </div>
         ))}
       </div>

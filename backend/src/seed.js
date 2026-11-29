@@ -3,6 +3,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { db, now, tx } from './db.js';
 import { config } from './config.js';
+import { ensureRuleDepartments } from './services/rules.js';
 
 const DEPARTMENTS = [
   ['Roads & Infrastructure', 'RDI', 'Road surfaces, footpaths, bridges and public structures'],
@@ -69,7 +70,31 @@ export function seed() {
   if (db.prepare('SELECT COUNT(*) AS n FROM districts').get().n === 0) {
     tx(() => { for (const d of DISTRICTS) db.prepare('INSERT INTO districts (name, created_at) VALUES (?, ?)').run(d, t); });
   }
+  ensureRuleDepartments(); // road-ownership departments used by the Rule Engine (demo routing)
   return created;
+}
+
+// Demo Roads Department field workers (is_demo = 1). Work IDs are demo labels, not employee credentials.
+export const DEMO_WORKERS = [
+  { name: 'Ramesh Kumar', email: 'worker1@civitrace.demo', work_id: 'WORK-1001' },
+  { name: 'Suresh Patil', email: 'worker2@civitrace.demo', work_id: 'WORK-1002' },
+  { name: 'Mahesh Rao', email: 'worker3@civitrace.demo', work_id: 'WORK-1003' },
+  { name: 'Prakash Naik', email: 'worker4@civitrace.demo', work_id: 'WORK-1004' },
+];
+export const DEMO_WORKER_PASSWORD = 'Worker@2026';
+
+/** Idempotent: adds the demo workers to the Roads department if they don't exist yet. Never touches other users. */
+export function ensureDemoWorkers() {
+  const dept = db.prepare("SELECT id FROM departments WHERE code = 'RDI'").get();
+  if (!dept) return 0;
+  let added = 0;
+  for (const w of DEMO_WORKERS) {
+    if (db.prepare('SELECT 1 FROM users WHERE email = ? OR work_id = ?').get(w.email, w.work_id)) continue;
+    db.prepare("INSERT INTO users (name, email, password_hash, role, staff_role, work_id, department_id, is_demo, created_at) VALUES (?, ?, ?, 'staff', 'worker', ?, ?, 1, ?)")
+      .run(w.name, w.email, bcrypt.hashSync(DEMO_WORKER_PASSWORD, 10), w.work_id, dept.id, now());
+    added++;
+  }
+  return added;
 }
 
 /**

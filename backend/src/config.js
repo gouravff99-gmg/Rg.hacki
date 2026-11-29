@@ -25,7 +25,16 @@ function loadSecret() {
   return fs.readFileSync(f, 'utf8').trim();
 }
 
+// Road-damage reference dataset (prepared by backend/scripts/dataset). Optional: features degrade gracefully without it.
+function datasetDir() {
+  if (process.env.DATASET_DIR) return path.resolve(process.env.DATASET_DIR);
+  const home = process.env.USERPROFILE || process.env.HOME || '';
+  return [path.join(home, 'OneDrive', 'Desktop'), path.join(home, 'Desktop')]
+    .map((d) => path.join(d, 'CIVITRACE_Road_Damage_Dataset')).find((d) => fs.existsSync(d)) || null;
+}
+
 export const config = {
+  datasetDir: datasetDir(),
   root,
   port: Number(process.env.PORT || 4000),
   dataDir,

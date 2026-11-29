@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, ListChecks, PlusCircle, Map, Bell, UserRound, LogOut, Copy as CopyIcon, Settings2, Menu, ChevronRight, Trophy,
+  LayoutDashboard, ListChecks, PlusCircle, Map, Bell, UserRound, LogOut, Copy as CopyIcon, Settings2, Menu, ChevronRight, Trophy, BookOpen, Flame,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi } from '../lib/hooks.js';
 import { ROLE, initials } from '../lib/format.js';
 import { Button } from './ui.jsx';
 
+import { t, LanguageSwitcher } from '../lib/i18n.jsx';
 export function Brand({ to = '/' }) {
   return (
-    <Link to={to} className="brand" aria-label="CIVITRACE home">
+    <Link to={to} className="brand" aria-label={t('JAN SUVIDHA home')}>
       <span className="brand-mark" aria-hidden><i /></span>
-      <span><span className="brand-name">CIVITRACE</span><br /><span className="brand-sub">Civic accountability</span></span>
+      <span><span className="brand-name">JAN SUVIDHA</span><br /><span className="brand-sub">{t('Civic grievance redressal')}</span></span>
     </Link>
   );
 }
@@ -24,15 +25,23 @@ function navFor(role, dupCount) {
       { to: '/app/complaints', label: 'Complaints', icon: ListChecks },
       { to: '/app/map', label: 'Map', icon: Map },
       { to: '/app/duplicates', label: 'Duplicate review', icon: CopyIcon, count: dupCount },
+      { to: '/app/heatmap', label: 'Karnataka heatmap', icon: Flame },
       { to: '/app/districts', label: 'District performance', icon: Trophy },
     ] },
-    { group: 'Configuration', items: [{ to: '/app/settings', label: 'Departments & SLA', icon: Settings2 }] },
+    { group: 'Configuration', items: [{ to: '/app/settings', label: 'Departments & SLA', icon: Settings2 }, { to: '/app/knowledge', label: 'Knowledge base & AI', icon: BookOpen }] },
+  ];
+  if (role === 'worker') return [
+    { group: 'Field work', items: [
+      { to: '/app', label: 'My assignments', icon: LayoutDashboard, end: true },
+      { to: '/app/map', label: 'Map', icon: Map },
+    ] },
   ];
   if (role === 'staff') return [
     { group: 'Department', items: [
       { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
       { to: '/app/complaints', label: 'Assigned complaints', icon: ListChecks },
       { to: '/app/map', label: 'Map', icon: Map },
+      { to: '/app/heatmap', label: 'Karnataka heatmap', icon: Flame },
     ] },
   ];
   return [
@@ -41,11 +50,12 @@ function navFor(role, dupCount) {
       { to: '/app/complaints/new', label: 'Report an issue', icon: PlusCircle },
       { to: '/app/complaints', label: 'My complaints', icon: ListChecks, end: true },
       { to: '/app/map', label: 'Map', icon: Map },
+      { to: '/app/heatmap', label: 'Road issue heatmap', icon: Flame },
     ] },
   ];
 }
 
-const CRUMBS = { complaints: 'Complaints', new: 'Report an issue', map: 'Map', duplicates: 'Duplicate review', districts: 'District performance', settings: 'Departments & SLA', notifications: 'Notifications', profile: 'Profile' };
+const CRUMBS = { complaints: 'Complaints', new: 'Report an issue', map: 'Map', heatmap: 'Karnataka heatmap', knowledge: 'Knowledge base & AI', duplicates: 'Duplicate review', districts: 'District performance', settings: 'Departments & SLA', notifications: 'Notifications', profile: 'Profile' };
 
 export default function Shell() {
   const { user, logout } = useAuth();
@@ -60,44 +70,45 @@ export default function Shell() {
 
   return (
     <div className="shell">
-      <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Main navigation">
+      <aside className={`sidebar${open ? ' open' : ''}`} aria-label={t('Main navigation')}>
         <Brand to="/app" />
         <nav className="nav">
-          {navFor(user.role, dup.data?.length).map((g) => (
+          {navFor(user.role === 'staff' && user.staff_role === 'worker' ? 'worker' : user.role, dup.data?.length).map((g) => (
             <div key={g.group}>
-              <div className="nav-label">{g.group}</div>
+              <div className="nav-label">{t(g.group)}</div>
               {g.items.map((i) => (
                 <NavLink key={i.to} to={i.to} end={i.end}>
-                  <i.icon aria-hidden />{i.label}{i.count ? <span className="count">{i.count}</span> : null}
+                  <i.icon aria-hidden />{t(i.label)}{i.count ? <span className="count">{i.count}</span> : null}
                 </NavLink>
               ))}
             </div>
           ))}
-          <div className="nav-label">Account</div>
+          <div className="nav-label">{t('Account')}</div>
           <NavLink to="/app/notifications"><Bell aria-hidden />Notifications{unread ? <span className="count">{unread}</span> : null}</NavLink>
-          <NavLink to="/app/profile"><UserRound aria-hidden />Profile</NavLink>
+          <NavLink to="/app/profile"><UserRound aria-hidden />{t('Profile')}</NavLink>
         </nav>
         <div className="sidebar-foot">
           <span className="avatar" aria-hidden>{user.avatar_url ? <img src={user.avatar_url} alt="" /> : initials(user.name)}</span>
-          <span className="who"><b>{user.name}</b><span>{user.role === 'staff' ? user.department_name : ROLE[user.role]}</span></span>
-          <Button variant="ghost" size="sm" icon={LogOut} aria-label="Sign out" onClick={async () => { await logout(); nav('/login'); }} />
+          <span className="who"><b>{user.name}</b><span>{user.role === 'staff' ? `${user.staff_role === 'worker' ? `${t('Field worker')} ${user.work_id} · ` : ''}${user.department_name}` : t(ROLE[user.role])}</span></span>
+          <Button variant="ghost" size="sm" icon={LogOut} aria-label={t('Sign out')} onClick={async () => { await logout(); nav('/login'); }} />
         </div>
       </aside>
       <div className={`scrim${open ? ' open' : ''}`} onClick={() => setOpen(false)} aria-hidden />
       <div className="main">
         <header className="topbar">
-          <Button variant="ghost" className="mobile-nav-btn" icon={Menu} aria-label="Open navigation" onClick={() => setOpen(true)} />
-          <nav className="crumbs" aria-label="Breadcrumb">
-            <Link to="/app">{ROLE[user.role]}</Link>
+          <Button variant="ghost" className="mobile-nav-btn" icon={Menu} aria-label={t('Open navigation')} onClick={() => setOpen(true)} />
+          <nav className="crumbs" aria-label={t('Breadcrumb')}>
+            <Link to="/app">{user.staff_role === 'worker' ? t('Field worker') : t(ROLE[user.role])}</Link>
             {parts.map((p, i) => (
               <span key={p} className="row" style={{ gap: 8, minWidth: 0 }}>
                 <ChevronRight size={14} aria-hidden />
-                {i === parts.length - 1 ? <b>{CRUMBS[p] || p}</b> : <Link to={`/app/${parts.slice(0, i + 1).join('/')}`}>{CRUMBS[p] || p}</Link>}
+                {i === parts.length - 1 ? <b>{t(CRUMBS[p] || p)}</b> : <Link to={`/app/${parts.slice(0, i + 1).join('/')}`}>{t(CRUMBS[p] || p)}</Link>}
               </span>
             ))}
           </nav>
           <span className="spacer" />
-          {user.role === 'citizen' && <Link to="/app/complaints/new" className="btn btn-accent btn-sm"><PlusCircle aria-hidden />Report issue</Link>}
+          {user.role === 'citizen' && <Link to="/app/complaints/new" className="btn btn-accent btn-sm"><PlusCircle aria-hidden />{t('Report issue')}</Link>}
+          <LanguageSwitcher compact />
           <Link to="/app/notifications" className="btn btn-ghost btn-icon bell" aria-label={`Notifications, ${unread} unread`}>
             <Bell aria-hidden />{unread > 0 && <span className="pip">{unread > 9 ? '9+' : unread}</span>}
           </Link>

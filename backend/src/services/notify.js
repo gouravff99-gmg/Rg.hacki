@@ -6,4 +6,4 @@ export function notify(userIds, complaintId, title, body, at) {
   for (const id of new Set(userIds)) if (id) ins.run(id, complaintId, title, body, t);
 }
 export const adminIds = () => db.prepare("SELECT id FROM users WHERE role = 'admin'").all().map((r) => r.id);
-export const staffIds = (deptId) => db.prepare("SELECT id FROM users WHERE role = 'staff' AND department_id = ?").all(deptId).map((r) => r.id);
+export const staffIds = (deptId) => db.prepare("SELECT id FROM users WHERE role = 'staff' AND staff_role IS NOT 'worker' AND department_id = ?").all(deptId).map((r) => r.id); // department managers

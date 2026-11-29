@@ -9,17 +9,19 @@ export const SLA = {
 };
 export const ROLE = { citizen: 'Citizen', admin: 'Administrator', staff: 'Department official' };
 
-const dtf = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-const dttf = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-export const date = (iso) => (iso ? dtf.format(new Date(iso)) : '—');
-export const dateTime = (iso) => (iso ? dttf.format(new Date(iso)) : '—');
+import { t, locale } from './i18n.jsx';
+
+const fmt = {};
+const df = (kind) => (fmt[kind + locale()] ||= new Intl.DateTimeFormat(locale(), kind === 'd' ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }));
+export const date = (iso) => (iso ? df('d').format(new Date(iso)) : '—');
+export const dateTime = (iso) => (iso ? df('dt').format(new Date(iso)) : '—');
 
 export function ago(iso) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
+  if (s < 60) return t('just now');
+  if (s < 3600) return t('{n}m ago', { n: Math.floor(s / 60) });
+  if (s < 86400) return t('{n}h ago', { n: Math.floor(s / 3600) });
+  if (s < 86400 * 30) return t('{n}d ago', { n: Math.floor(s / 86400) });
   return date(iso);
 }
 
@@ -31,11 +33,11 @@ export function hours(h) {
 
 /** "Due in 2d 4h" / "Overdue by 5h" from the actual deadline. */
 export function dueText(c) {
-  if (c.status === 'resolved') return `Resolved ${date(c.resolved_at)}`;
-  if (c.status === 'rejected') return 'Closed';
+  if (c.status === 'resolved') return t('Resolved {d}', { d: date(c.resolved_at) });
+  if (c.status === 'rejected') return t('Closed');
   const diff = (new Date(c.due_at).getTime() - Date.now()) / 3600e3;
   const span = (x) => (x >= 48 ? `${Math.floor(x / 24)}d ${Math.round(x % 24)}h` : `${Math.max(1, Math.round(x))}h`);
-  return diff >= 0 ? `Due in ${span(diff)}` : `Overdue by ${span(-diff)}`;
+  return diff >= 0 ? t('Due in {s}', { s: span(diff) }) : t('Overdue by {s}', { s: span(-diff) });
 }
 
 export const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');

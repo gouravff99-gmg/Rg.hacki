@@ -76,7 +76,7 @@ const esc = (s = '') => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '
  * Read-only civic map: category-coloured complaint markers (own/scoped), optional community markers (hollow),
  * heatmap grid cells, and an optional live-location marker.
  */
-export function ComplaintMap({ items = [], community = [], selected, onSelect, tall, single, mode = 'markers', cells = [], onCell, live, height }) {
+export function ComplaintMap({ items = [], community = [], selected, onSelect, tall, single, mode = 'markers', cells = [], onCell, live, height, districtLayer = [] }) {
   const el = useRef(null);
   const map = useLeaflet(el);
   const layer = useRef(null);
@@ -99,6 +99,13 @@ export function ComplaintMap({ items = [], community = [], selected, onSelect, t
         r.addTo(layer.current);
         bounds.push([c.south, c.west], [c.north, c.east]);
       }
+      for (const d of districtLayer) {
+        L.circleMarker([d.lat, d.lng], { radius: 10 + Math.min(20, Math.sqrt(d.total) * 4), color: '#17181b', weight: 2, fillColor: '#fff', fillOpacity: 0.85, dashArray: '4 3' })
+          .bindPopup(`<b>${esc(d.name)}</b><div style="margin-top:4px">${d.total} complaint${d.total > 1 ? 's' : ''} · ${d.resolved} resolved · ${d.pending} pending · ${d.overdue} overdue</div><div>SLA met: ${d.sla_met_pct === null ? 'no resolved complaints yet' : `${d.sla_met_pct}% of resolved`}</div>`)
+          .bindTooltip(`${esc(d.name)}: ${d.total}`, { permanent: true, direction: 'center', className: 'district-label' })
+          .addTo(layer.current);
+        bounds.push([d.lat, d.lng]);
+      }
     } else {
       const add = (c, hollow) => {
         if (c.lat === null || c.lng === null) return;
@@ -117,7 +124,7 @@ export function ComplaintMap({ items = [], community = [], selected, onSelect, t
     }
     if (bounds.length > 1 && !single) m.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
     else if (bounds.length === 1) m.setView(bounds[0], single ? 17 : 15);
-  }, [items, community, cells, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, community, cells, mode, districtLayer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const mk = selected && markers.current.get(selected);

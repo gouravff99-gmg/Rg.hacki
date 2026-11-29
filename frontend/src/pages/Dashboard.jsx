@@ -9,9 +9,11 @@ import { Metric, Skeleton, Empty, StatusBadge, SlaTag, Priority, DemoBadge } fro
 import { BarList, StatusStack, TrendChart } from '../components/Charts.jsx';
 import { ComplaintMap } from '../components/MapView.jsx';
 import { HeatPanel, HeatLegend, useHeat } from '../components/Heat.jsx';
+import { WorkerQueue } from '../components/FieldWork.jsx';
 
+import { t } from '../lib/i18n.jsx';
 function ActivityFeed({ items }) {
-  if (!items?.length) return <Empty icon={Activity} title="No activity yet">Updates on complaints will appear here.</Empty>;
+  if (!items?.length) return <Empty icon={Activity} title={t('No activity yet')}>{t('Updates on complaints will appear here.')}</Empty>;
   return items.map((a) => (
     <Link key={a.id} to={`/app/complaints/${a.code}`} className="list-row">
       <div style={{ minWidth: 0, flex: 1 }}>
@@ -38,22 +40,22 @@ function Card({ title, action, children, pad = true }) {
 
 function Citizen({ s, user }) {
   const recent = useApi('/complaints?pageSize=5');
-  const t = s?.totals;
+  const tot = s?.totals;
   return (
     <>
       <Head title={`Hello, ${user.name.split(' ')[0]}`} sub="Track the civic issues you have reported and every action taken on them."
-        action={<Link className="btn btn-accent" to="/app/complaints/new"><PlusCircle aria-hidden />Report an issue</Link>} />
+        action={<Link className="btn btn-accent" to="/app/complaints/new"><PlusCircle aria-hidden />{t('Report an issue')}</Link>} />
       <div className="metrics stagger" style={{ marginBottom: 16 }}>
-        <Metric icon={Inbox} label="Total submitted" value={t?.total} loading={!s} />
-        <Metric icon={Eye} label="Under review" value={t?.pending_review} loading={!s} foot="Awaiting verification" />
-        <Metric icon={Wrench} label="In progress" value={t?.active} loading={!s} foot="Assigned or being fixed" />
-        <Metric icon={CheckCircle2} label="Resolved" value={t?.resolved} loading={!s} />
+        <Metric icon={Inbox} label={t('Total submitted')} value={tot?.total} loading={!s} />
+        <Metric icon={Eye} label={t('Under review')} value={tot?.pending_review} loading={!s} foot="Awaiting verification" />
+        <Metric icon={Wrench} label={t('In progress')} value={tot?.active} loading={!s} foot="Assigned or being fixed" />
+        <Metric icon={CheckCircle2} label={t('Resolved')} value={tot?.resolved} loading={!s} />
       </div>
       <div className="grid g-2-1 stagger" style={{ alignItems: 'start' }}>
-        <Card title="Recent complaints" pad={false} action={<Link to="/app/complaints" className="btn btn-sm btn-ghost">View all <ArrowRight className="nudge" aria-hidden /></Link>}>
+        <Card title={t('Recent complaints')} pad={false} action={<Link to="/app/complaints" className="btn btn-sm btn-ghost">{t('View all')} <ArrowRight className="nudge" aria-hidden /></Link>}>
           {!recent.data && <div className="card-body stack-sm"><Skeleton h={40} /><Skeleton h={40} /><Skeleton h={40} /></div>}
           {recent.data && !recent.data.items.length && (
-            <Empty icon={Inbox} title="You haven't reported anything yet" action={<Link className="btn btn-primary" to="/app/complaints/new">Report your first issue</Link>}>
+            <Empty icon={Inbox} title={t('You haven\'t reported anything yet')} action={<Link className="btn btn-primary" to="/app/complaints/new">{t('Report your first issue')}</Link>}>
               Spotted a pothole, overflowing drain or a dark streetlight? Report it and track it here.
             </Empty>
           )}
@@ -68,7 +70,7 @@ function Citizen({ s, user }) {
             </Link>
           ))}
         </Card>
-        <Card title="Latest updates" pad={false}><ActivityFeed items={s?.activity} /></Card>
+        <Card title={t('Latest updates')} pad={false}><ActivityFeed items={s?.activity} /></Card>
       </div>
     </>
   );
@@ -78,7 +80,7 @@ function DeptTable({ rows }) {
   return (
     <div className="table-wrap">
       <table className="table">
-        <thead><tr><th>Department</th><th>Total</th><th>Open</th><th>Overdue</th><th>Resolved</th><th>SLA met</th><th>Avg. resolution</th></tr></thead>
+        <thead><tr><th>{t('Department')}</th><th>{t('Total')}</th><th>{t('Open')}</th><th>{t('Overdue')}</th><th>{t('Resolved')}</th><th>{t('SLA met')}</th><th>{t('Avg. resolution')}</th></tr></thead>
         <tbody>
           {rows.map((d) => (
             <tr key={d.key} style={{ cursor: 'default' }}>
@@ -113,7 +115,7 @@ function Hotspots() {
   const heat = useHeat({ measure: 'open', cell_m: '1000' });
   const { meta } = useAuth();
   return (
-    <Card title="Issue hotspots" action={<Link to="/app/map" className="btn btn-sm btn-ghost">Open map <ArrowRight className="nudge" aria-hidden /></Link>}>
+    <Card title={t('Issue hotspots')} action={<Link to="/app/map" className="btn btn-sm btn-ghost">{t('Open map')} <ArrowRight className="nudge" aria-hidden /></Link>}>
       <div className="stack-sm">
         <HeatPanel heat={heat} categories={meta?.categories || []} />
         <ComplaintMap mode="heat" cells={heat.data?.cells || []} onCell={heat.setCell} height={300} />
@@ -125,33 +127,33 @@ function Hotspots() {
 }
 
 function Admin({ s }) {
-  const t = s?.totals;
+  const tot = s?.totals;
   return (
     <>
-      <Head title="Civic operations overview" sub="All figures are computed live from the complaint record." action={<Link className="btn btn-primary" to="/app/complaints?status=submitted"><ListChecks aria-hidden />Review new complaints</Link>} />
+      <Head title={t('Civic operations overview')} sub="All figures are computed live from the complaint record." action={<Link className="btn btn-primary" to="/app/complaints?status=submitted"><ListChecks aria-hidden />{t('Review new complaints')}</Link>} />
       <div className="metrics stagger" style={{ marginBottom: 16 }}>
-        <Metric icon={Layers} label="Total complaints" value={t?.total} loading={!s} />
-        <Metric icon={Eye} label="Pending review" value={t?.pending_review} loading={!s} tone={t?.pending_review ? 'accent' : ''} foot="Submitted or under review" />
-        <Metric icon={Wrench} label="Active" value={t?.active} loading={!s} foot="Assigned or in progress" />
-        <Metric icon={CheckCircle2} label="Resolved" value={t?.resolved} loading={!s} />
-        <Metric icon={TimerOff} label="Overdue" value={s?.overdue} loading={!s} tone={s?.overdue ? 'alert' : ''} foot="Past SLA deadline, still open" />
-        <Metric icon={Gauge} label="Avg. resolution" value={s?.avgResolutionHours === null ? '—' : hours(s?.avgResolutionHours)} loading={!s} foot={s ? `Across ${s.resolvedCount} resolved` : ''} />
+        <Metric icon={Layers} label={t('Total complaints')} value={tot?.total} loading={!s} />
+        <Metric icon={Eye} label={t('Pending review')} value={tot?.pending_review} loading={!s} tone={tot?.pending_review ? 'accent' : ''} foot="Submitted or under review" />
+        <Metric icon={Wrench} label={t('Active')} value={tot?.active} loading={!s} foot="Assigned or in progress" />
+        <Metric icon={CheckCircle2} label={t('Resolved')} value={tot?.resolved} loading={!s} />
+        <Metric icon={TimerOff} label={t('Overdue')} value={s?.overdue} loading={!s} tone={s?.overdue ? 'alert' : ''} foot="Past SLA deadline, still open" />
+        <Metric icon={Gauge} label={t('Avg. resolution')} value={s?.avgResolutionHours === null ? '—' : hours(s?.avgResolutionHours)} loading={!s} foot={s ? `Across ${s.resolvedCount} resolved` : ''} />
       </div>
       {s?.pendingDuplicates > 0 && (
         <Link to="/app/duplicates" className="card hover row" style={{ padding: '14px 20px', marginBottom: 16, textDecoration: 'none' }}>
           <Copy size={18} aria-hidden style={{ color: 'var(--accent)' }} />
-          <span><b>{s.pendingDuplicates} possible duplicate{s.pendingDuplicates > 1 ? 's' : ''}</b> <span className="muted">awaiting human review</span></span>
+          <span><b>{s.pendingDuplicates} possible duplicate{s.pendingDuplicates > 1 ? 's' : ''}</b> <span className="muted">{t('awaiting human review')}</span></span>
           <span className="spacer" /><ArrowRight size={16} aria-hidden />
         </Link>
       )}
       <div className="grid g-2-1 stagger" style={{ marginBottom: 16 }}>
-        <Card title="Complaint trend · last 30 days">{s ? <TrendChart data={s.trend} /> : <Skeleton h={220} />}</Card>
-        <Card title="SLA condition">{s ? <SlaBreakdown sla={s.sla} /> : <Skeleton h={180} />}</Card>
+        <Card title={t('Complaint trend · last 30 days')}>{s ? <TrendChart data={s.trend} /> : <Skeleton h={220} />}</Card>
+        <Card title={t('SLA condition')}>{s ? <SlaBreakdown sla={s.sla} /> : <Skeleton h={180} />}</Card>
       </div>
       <div className="grid g-2-1 stagger" style={{ marginBottom: 16, alignItems: 'start' }}>
         <Hotspots />
-        <Card title="Most confirmed “still broken”" pad={false}>
-          {!s?.topConfirmed?.length ? <Empty icon={Users} title="No confirmations yet">When citizens confirm an open problem is still unresolved, the most-confirmed complaints appear here.</Empty>
+        <Card title={t('Most confirmed “still broken”')} pad={false}>
+          {!s?.topConfirmed?.length ? <Empty icon={Users} title={t('No confirmations yet')}>{t('When citizens confirm an open problem is still unresolved, the most-confirmed complaints appear here.')}</Empty>
             : s.topConfirmed.map((x) => (
               <Link key={x.code} to={`/app/complaints/${x.code}`} className="list-row">
                 <div style={{ minWidth: 0, flex: 1 }}>
@@ -164,38 +166,38 @@ function Admin({ s }) {
         </Card>
       </div>
       <div className="grid g-1-1 stagger" style={{ marginBottom: 16 }}>
-        <Card title="Complaints by category">{s ? <BarList rows={s.byCategory} /> : <Skeleton h={200} />}</Card>
-        <Card title="Complaints by status">{s ? <StatusStack rows={s.byStatus} /> : <Skeleton h={40} />}
+        <Card title={t('Complaints by category')}>{s ? <BarList rows={s.byCategory} /> : <Skeleton h={200} />}</Card>
+        <Card title={t('Complaints by status')}>{s ? <StatusStack rows={s.byStatus} /> : <Skeleton h={40} />}
           <hr className="divider" />
-          <div className="eyebrow" style={{ marginBottom: 12 }}>By department</div>
+          <div className="eyebrow" style={{ marginBottom: 12 }}>{t('By department')}</div>
           {s ? <BarList rows={s.byDepartment} /> : <Skeleton h={160} />}
         </Card>
       </div>
       <div className="grid g-2-1 stagger" style={{ alignItems: 'start' }}>
-        <Card title="Department performance" pad={false}>{s ? <DeptTable rows={s.byDepartment} /> : <div className="card-body"><Skeleton h={160} /></div>}</Card>
-        <Card title="Recent activity" pad={false}><ActivityFeed items={s?.activity} /></Card>
+        <Card title={t('Department performance')} pad={false}>{s ? <DeptTable rows={s.byDepartment} /> : <div className="card-body"><Skeleton h={160} /></div>}</Card>
+        <Card title={t('Recent activity')} pad={false}><ActivityFeed items={s?.activity} /></Card>
       </div>
     </>
   );
 }
 
 function Staff({ s, user }) {
-  const t = s?.totals;
+  const tot = s?.totals;
   const queue = useApi('/complaints?status=open&sort=due_at&order=asc&pageSize=6');
   return (
     <>
-      <Head title={user.department_name || 'Department'} sub="Complaints assigned to your department, ordered by deadline." action={<Link className="btn btn-primary" to="/app/complaints?status=assigned"><ListChecks aria-hidden />Start new work</Link>} />
+      <Head title={user.department_name || 'Department'} sub="Complaints assigned to your department, ordered by deadline." action={<Link className="btn btn-primary" to="/app/complaints?status=assigned"><ListChecks aria-hidden />{t('Start new work')}</Link>} />
       <div className="metrics stagger" style={{ marginBottom: 16 }}>
-        <Metric icon={Inbox} label="Awaiting action" value={t?.assigned} loading={!s} tone={t?.assigned ? 'accent' : ''} foot="Assigned, not started" />
-        <Metric icon={Wrench} label="In progress" value={t?.in_progress} loading={!s} />
-        <Metric icon={TimerOff} label="Overdue" value={s?.overdue} loading={!s} tone={s?.overdue ? 'alert' : ''} />
-        <Metric icon={CheckCircle2} label="Resolved" value={t?.resolved} loading={!s} />
-        <Metric icon={Gauge} label="Avg. resolution" value={s?.avgResolutionHours === null ? '—' : hours(s?.avgResolutionHours)} loading={!s} />
+        <Metric icon={Inbox} label={t('Awaiting action')} value={tot?.assigned} loading={!s} tone={tot?.assigned ? 'accent' : ''} foot="Assigned, not started" />
+        <Metric icon={Wrench} label={t('In progress')} value={tot?.in_progress} loading={!s} />
+        <Metric icon={TimerOff} label={t('Overdue')} value={s?.overdue} loading={!s} tone={s?.overdue ? 'alert' : ''} />
+        <Metric icon={CheckCircle2} label={t('Resolved')} value={tot?.resolved} loading={!s} />
+        <Metric icon={Gauge} label={t('Avg. resolution')} value={s?.avgResolutionHours === null ? '—' : hours(s?.avgResolutionHours)} loading={!s} />
       </div>
       <div className="grid g-2-1 stagger" style={{ alignItems: 'start' }}>
-        <Card title="Work queue · by deadline" pad={false} action={<Link to="/app/complaints" className="btn btn-sm btn-ghost">All assigned <ArrowRight className="nudge" aria-hidden /></Link>}>
+        <Card title={t('Work queue · by deadline')} pad={false} action={<Link to="/app/complaints" className="btn btn-sm btn-ghost">{t('All assigned')} <ArrowRight className="nudge" aria-hidden /></Link>}>
           {!queue.data && <div className="card-body stack-sm"><Skeleton h={40} /><Skeleton h={40} /></div>}
-          {queue.data && !queue.data.items.length && <Empty icon={CheckCircle2} title="Queue is clear">No open complaints are assigned to your department.</Empty>}
+          {queue.data && !queue.data.items.length && <Empty icon={CheckCircle2} title={t('Queue is clear')}>{t('No open complaints are assigned to your department.')}</Empty>}
           {queue.data?.items.map((c) => (
             <Link key={c.id} to={`/app/complaints/${c.code}`} className="list-row">
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -208,16 +210,26 @@ function Staff({ s, user }) {
           ))}
         </Card>
         <div className="stack">
-          <Card title="Status mix">{s ? <StatusStack rows={s.byStatus} /> : <Skeleton h={40} />}</Card>
-          <Card title="Recent activity" pad={false}><ActivityFeed items={s?.activity?.slice(0, 6)} /></Card>
+          <Card title={t('Status mix')}>{s ? <StatusStack rows={s.byStatus} /> : <Skeleton h={40} />}</Card>
+          <Card title={t('Recent activity')} pad={false}><ActivityFeed items={s?.activity?.slice(0, 6)} /></Card>
         </div>
       </div>
     </>
   );
 }
 
+function Worker({ user }) {
+  return (
+    <>
+      <Head title={`Hello, ${user.name.split(' ')[0]}`} sub={`${user.department_name || 'Field team'} · Work ID ${user.work_id}. Complaints assigned to you by your manager.`} />
+      <WorkerQueue />
+    </>
+  );
+}
+
 export default function Dashboard() {
   const { user } = useAuth();
+  if (user.role === 'staff' && user.staff_role === 'worker') return <Worker user={user} />;
   const { data: s } = useApi('/stats', { interval: 30000 });
   if (user.role === 'admin') return <Admin s={s} />;
   if (user.role === 'staff') return <Staff s={s} user={user} />;

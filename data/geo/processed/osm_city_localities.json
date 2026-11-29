@@ -1,0 +1,574 @@
+{
+ "retrieved": "2026-11-29T00:43:33Z",
+ "accepted": [
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Koramangala",
+   "name": "Koramangala",
+   "lat": 12.93574,
+   "lng": 77.62408,
+   "osm_type": "node",
+   "osm_id": 429918282,
+   "osm_display_name": "Koramangala, Sri Lakshmi Devi Ward, Bengaluru South City Corporation, Bengaluru, Bangalore South, Bengaluru Urban, Karnataka, 560034, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Whitefield",
+   "name": "Whitefield",
+   "lat": 12.99574,
+   "lng": 77.75795,
+   "osm_type": "node",
+   "osm_id": 5760197744,
+   "osm_display_name": "Whitefield (Kadugodi), SH35, Belathur, Bengaluru East City Corporation, Bengaluru, Bangalore East, Bengaluru Urban, Karnataka, 560067, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Jayanagar",
+   "name": "Jayanagar",
+   "lat": 12.92927,
+   "lng": 77.58242,
+   "osm_type": "node",
+   "osm_id": 429853334,
+   "osm_display_name": "Jayanagar, Tilak Nagara, Bengaluru South City Corporation, Bengaluru, Bangalore South, Bengaluru Urban, Karnataka, 560041, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Yelahanka",
+   "name": "Yelahanka",
+   "lat": 13.1007,
+   "lng": 77.59635,
+   "osm_type": "node",
+   "osm_id": 430143744,
+   "osm_display_name": "Yelahanka, Yelahanka Old Town, Bengaluru North City Corporation, Bengaluru, Yelahanka taluku, Bengaluru Urban, Karnataka, 560064, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Hebbal",
+   "name": "Hebbal",
+   "lat": 13.03822,
+   "lng": 77.5919,
+   "osm_type": "relation",
+   "osm_id": 19883365,
+   "osm_display_name": "Hebbal, Bengaluru North City Corporation, Bengaluru, Bangalore North, Bengaluru Urban, Karnataka, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Marathahalli",
+   "name": "Marathahalli",
+   "lat": 12.95526,
+   "lng": 77.69842,
+   "osm_type": "relation",
+   "osm_id": 19884550,
+   "osm_display_name": "Marathahalli, Bengaluru East City Corporation, Bengaluru, Bangalore East, Bengaluru Urban, Karnataka, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Electronic City",
+   "name": "Electronic City",
+   "lat": 12.84876,
+   "lng": 77.64825,
+   "osm_type": "way",
+   "osm_id": 287685707,
+   "osm_display_name": "Prime City Apartments, Electronic City, Bengaluru, Bangalore South, Bengaluru Urban, Karnataka, 560100, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Rajajinagar",
+   "name": "Rajajinagar",
+   "lat": 13.00054,
+   "lng": 77.5497,
+   "osm_type": "node",
+   "osm_id": 1565099120,
+   "osm_display_name": "Rajajinagar, Chord Road, Ketamaranahalli, Basaveshwaranagar, Kethamaranahalli, Bengaluru West City Corporation, Bengaluru, Bangalore North, Bengaluru Urban, Karnataka, 560010, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Indiranagar",
+   "name": "Indiranagar",
+   "lat": 12.97329,
+   "lng": 77.64047,
+   "osm_type": "node",
+   "osm_id": 448991617,
+   "osm_display_name": "Indiranagar, Jogpalya, Bengaluru Central City Corporation, Bengaluru, Bangalore East, Bengaluru Urban, Karnataka, 560008, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Banashankari",
+   "name": "Banashankari",
+   "lat": 12.92782,
+   "lng": 77.55662,
+   "osm_type": "node",
+   "osm_id": 12816045429,
+   "osm_display_name": "Banashankari, Kathriguppe, Bengaluru West City Corporation, Bengaluru, Bangalore South, Bengaluru Urban, Karnataka, 560050, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Krishnarajapuram",
+   "name": "Krishnarajapuram",
+   "lat": 13.00055,
+   "lng": 77.67546,
+   "osm_type": "node",
+   "osm_id": 13326713957,
+   "osm_display_name": "Krishnarajapuram, Platform Road, Darga Mohalla, K.S. Nissar Ahmed Ward, Bengaluru East City Corporation, Bengaluru, Bangalore East, Bengaluru Urban, Karnataka, 560016, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "Malleshwaram",
+   "name": "Malleshwaram",
+   "lat": 13.00274,
+   "lng": 77.57033,
+   "osm_type": "node",
+   "osm_id": 427595936,
+   "osm_display_name": "Malleswaram, Malleshwaram, Bengaluru West City Corporation, Bengaluru, Bangalore North, Bengaluru Urban, Karnataka, 560003, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "BTM Layout",
+   "name": "BTM Layout",
+   "lat": 12.914,
+   "lng": 77.61028,
+   "osm_type": "node",
+   "osm_id": 447032046,
+   "osm_display_name": "BTM Layout, Viswamanava Kuvempu Ward, Bengaluru South City Corporation, Bengaluru, Bangalore South, Bengaluru Urban, Karnataka, 560076, India"
+  },
+  {
+   "district": "Bengaluru Urban",
+   "city": "Bengaluru",
+   "query_name": "HSR Layout",
+   "name": "HSR Layout",
+   "lat": 12.91162,
+   "lng": 77.63886,
+   "osm_type": "relation",
+   "osm_id": 17168010,
+   "osm_display_name": "HSR Layout, Bengaluru South City Corporation, Bengaluru, Bangalore South, Bengaluru Urban, Karnataka, 560102, India"
+  },
+  {
+   "district": "Mysuru",
+   "city": "Mysuru",
+   "query_name": "Kuvempunagar",
+   "name": "Kuvempunagar",
+   "lat": 12.29339,
+   "lng": 76.63086,
+   "osm_type": "relation",
+   "osm_id": 19125288,
+   "osm_display_name": "Kuvempunagar, Sarasvatipuram, Mysuru, Mysuru taluk, Mysuru District, Karnataka, 570001, India"
+  },
+  {
+   "district": "Mysuru",
+   "city": "Mysuru",
+   "query_name": "Saraswathipuram",
+   "name": "Saraswathipuram",
+   "lat": 12.29848,
+   "lng": 76.6284,
+   "osm_type": "way",
+   "osm_id": 232290202,
+   "osm_display_name": "Saraswathipuram 12th Main, Sarasvatipuram, Mysuru, Mysuru taluk, Mysuru District, Karnataka, 570001, India"
+  },
+  {
+   "district": "Mysuru",
+   "city": "Mysuru",
+   "query_name": "Vijayanagar",
+   "name": "Vijayanagar",
+   "lat": 12.33329,
+   "lng": 76.61256,
+   "osm_type": "relation",
+   "osm_id": 19125315,
+   "osm_display_name": "Vijayanagar, Mysuru, Mysuru taluk, Mysuru District, Karnataka, 570001, India"
+  },
+  {
+   "district": "Mysuru",
+   "city": "Mysuru",
+   "query_name": "Bannimantap",
+   "name": "Bannimantap",
+   "lat": 12.33257,
+   "lng": 76.65174,
+   "osm_type": "relation",
+   "osm_id": 19125318,
+   "osm_display_name": "Bannimantap, Narasimharaja Mohalla, Mysuru, Mysuru taluk, Mysuru District, Karnataka, 570001, India"
+  },
+  {
+   "district": "Mysuru",
+   "city": "Mysuru",
+   "query_name": "Gokulam",
+   "name": "Gokulam",
+   "lat": 12.3261,
+   "lng": 76.6283,
+   "osm_type": "node",
+   "osm_id": 1001763003,
+   "osm_display_name": "Gokulam, Mysuru, Mysuru taluk, Mysuru District, Karnataka, 570002, India"
+  },
+  {
+   "district": "Mysuru",
+   "city": "Mysuru",
+   "query_name": "Hebbal",
+   "name": "Hebbal",
+   "lat": 12.35799,
+   "lng": 76.61051,
+   "osm_type": "way",
+   "osm_id": 1010810236,
+   "osm_display_name": "Hebbal Lake, Hebbalu, Mysuru, Mysuru taluk, Mysuru District, Karnataka, 570001, India"
+  },
+  {
+   "district": "Belagavi",
+   "city": "Belagavi",
+   "query_name": "Tilakwadi",
+   "name": "Tilakwadi",
+   "lat": 15.83686,
+   "lng": 74.50193,
+   "osm_type": "node",
+   "osm_id": 6039044427,
+   "osm_display_name": "Tilakwadi, Belagavi, Belagavi taluku, Belagavi, Karnataka, 590006, India"
+  },
+  {
+   "district": "Belagavi",
+   "city": "Belagavi",
+   "query_name": "Shahapur",
+   "name": "Shahapur",
+   "lat": 15.84007,
+   "lng": 74.51777,
+   "osm_type": "node",
+   "osm_id": 6039158332,
+   "osm_display_name": "Shahapur, Belagavi, Belagavi taluku, Belagavi, Karnataka, 590003, India"
+  },
+  {
+   "district": "Belagavi",
+   "city": "Belagavi",
+   "query_name": "Sadashiv Nagar",
+   "name": "Sadashiv Nagar",
+   "lat": 15.8783,
+   "lng": 74.50848,
+   "osm_type": "node",
+   "osm_id": 6039195296,
+   "osm_display_name": "Sadashiv Nagar, Belagavi, Belagavi taluku, Belagavi, Karnataka, 590001, India"
+  },
+  {
+   "district": "Belagavi",
+   "city": "Belagavi",
+   "query_name": "Angol",
+   "name": "Angol",
+   "lat": 15.823,
+   "lng": 74.5031,
+   "osm_type": "node",
+   "osm_id": 4063638449,
+   "osm_display_name": "Angol, Belagavi, Belagavi taluku, Belagavi, Karnataka, 590006, India"
+  },
+  {
+   "district": "Belagavi",
+   "city": "Belagavi",
+   "query_name": "Vadgaon",
+   "name": "Vadgaon",
+   "lat": 15.83359,
+   "lng": 74.52421,
+   "osm_type": "node",
+   "osm_id": 6039158337,
+   "osm_display_name": "Vadgaon, Belagavi, Belagavi taluku, Belagavi, Karnataka, 590005, India"
+  },
+  {
+   "district": "Davanagere",
+   "city": "Davanagere",
+   "query_name": "Vidyanagar",
+   "name": "Vidyanagar",
+   "lat": 14.4981,
+   "lng": 75.80995,
+   "osm_type": "node",
+   "osm_id": 1474184306,
+   "osm_display_name": "Vidyanagar C Block, Harihara, Harihara taluku, Davanagere, Karnataka, 577516, India"
+  },
+  {
+   "district": "Dharwad",
+   "city": "Hubballi",
+   "query_name": "Vidyanagar",
+   "name": "Vidyanagar",
+   "lat": 15.36384,
+   "lng": 75.12757,
+   "osm_type": "node",
+   "osm_id": 1457430135,
+   "osm_display_name": "Vidyanagar, Hubballi, Hubballi Urban Taluku, Dharwad, Karnataka, 580021, India"
+  },
+  {
+   "district": "Dharwad",
+   "city": "Hubballi",
+   "query_name": "Keshwapur",
+   "name": "Keshwapur",
+   "lat": 15.35321,
+   "lng": 75.14011,
+   "osm_type": "way",
+   "osm_id": 843942910,
+   "osm_display_name": "Chhatrapati Shivaji Maharaj Road, J C Nagar, Kamaripet, Hubballi, Hubballi Urban Taluku, Dharwad, Karnataka, 580020, India"
+  },
+  {
+   "district": "Dharwad",
+   "city": "Hubballi",
+   "query_name": "Gokul Road",
+   "name": "Gokul Road",
+   "lat": 15.35106,
+   "lng": 75.10627,
+   "osm_type": "way",
+   "osm_id": 1200781426,
+   "osm_display_name": "Gokul Road / Airport Road, Basaveshwar Nagar, Padmaraj Nagar, Hubballi, Hubballi Urban Taluku, Dharwad, Karnataka, 580020, India"
+  },
+  {
+   "district": "Dharwad",
+   "city": "Hubballi",
+   "query_name": "Old Hubli",
+   "name": "Old Hubli",
+   "lat": 15.34045,
+   "lng": 75.13758,
+   "osm_type": "node",
+   "osm_id": 2890449724,
+   "osm_display_name": "Old Hubli, Hubballi, Hubballi Urban Taluku, Dharwad, Karnataka, 580020, India"
+  },
+  {
+   "district": "Dharwad",
+   "city": "Hubballi",
+   "query_name": "Navanagar",
+   "name": "Navanagar",
+   "lat": 15.39384,
+   "lng": 75.08209,
+   "osm_type": "node",
+   "osm_id": 1271770412,
+   "osm_display_name": "Navanagar, Amaragol, Hubballi Urban Taluku, Dharwad, Karnataka, 580025, India"
+  },
+  {
+   "district": "Dakshina Kannada",
+   "city": "Mangaluru",
+   "query_name": "Kadri",
+   "name": "Kadri",
+   "lat": 12.88973,
+   "lng": 74.85014,
+   "osm_type": "node",
+   "osm_id": 1760597608,
+   "osm_display_name": "Kadri, Mangaluru, Mangaluru taluk, Dakshina Kannada, Karnataka, 575001, India"
+  },
+  {
+   "district": "Dakshina Kannada",
+   "city": "Mangaluru",
+   "query_name": "Hampankatta",
+   "name": "Hampankatta",
+   "lat": 12.86912,
+   "lng": 74.84343,
+   "osm_type": "node",
+   "osm_id": 4687115692,
+   "osm_display_name": "Hampankatta Bus stop, Light House Hill Road, Attavar, Mangaluru, Mangaluru taluk, Dakshina Kannada, Karnataka, 575001, India"
+  },
+  {
+   "district": "Dakshina Kannada",
+   "city": "Mangaluru",
+   "query_name": "Kankanady",
+   "name": "Kankanady",
+   "lat": 12.86465,
+   "lng": 74.86,
+   "osm_type": "node",
+   "osm_id": 1700577435,
+   "osm_display_name": "Kankanady, Mangaluru, Mangaluru taluk, Dakshina Kannada, Karnataka, 575002, India"
+  },
+  {
+   "district": "Dakshina Kannada",
+   "city": "Mangaluru",
+   "query_name": "Surathkal",
+   "name": "Surathkal",
+   "lat": 12.99024,
+   "lng": 74.80535,
+   "osm_type": "node",
+   "osm_id": 1692785682,
+   "osm_display_name": "Surathkal, Krishnapura Road, Krishnapura, Surathkal, Mangaluru taluk, Dakshina Kannada, Karnataka, 575014, India"
+  },
+  {
+   "district": "Dakshina Kannada",
+   "city": "Mangaluru",
+   "query_name": "Bejai",
+   "name": "Bejai",
+   "lat": 12.89372,
+   "lng": 74.8415,
+   "osm_type": "way",
+   "osm_id": 1041902171,
+   "osm_display_name": "Bejai Kavoor Road, Kuntikan, Ladyhill, Mangaluru, Mangaluru taluk, Dakshina Kannada, Karnataka, 575001, India"
+  },
+  {
+   "district": "Dakshina Kannada",
+   "city": "Mangaluru",
+   "query_name": "Urwa",
+   "name": "Urwa",
+   "lat": 12.88922,
+   "lng": 74.83253,
+   "osm_type": "way",
+   "osm_id": 27211086,
+   "osm_display_name": "Urwa Market Road, Gandhinagar, Ladyhill, Mangaluru, Mangaluru taluk, Dakshina Kannada, Karnataka, 575001, India"
+  },
+  {
+   "district": "Ballari",
+   "city": "Ballari",
+   "query_name": "Cowl Bazar",
+   "name": "Cowl Bazar",
+   "lat": 15.13649,
+   "lng": 76.89829,
+   "osm_type": "node",
+   "osm_id": 12791386745,
+   "osm_display_name": "Cowl Bazar, Ballari, Bellary taluk, Ballari, Karnataka, 583102, India"
+  },
+  {
+   "district": "Ballari",
+   "city": "Ballari",
+   "query_name": "Gandhinagar",
+   "name": "Gandhinagar",
+   "lat": 15.1528,
+   "lng": 76.93285,
+   "osm_type": "way",
+   "osm_id": 349860778,
+   "osm_display_name": "Gandhinagar Park, Gandhinagara, Ballari, Bellary taluk, Ballari, Karnataka, India"
+  },
+  {
+   "district": "Ballari",
+   "city": "Ballari",
+   "query_name": "Parvathi Nagar",
+   "name": "Parvathi Nagar",
+   "lat": 15.15233,
+   "lng": 76.92535,
+   "osm_type": "way",
+   "osm_id": 347014962,
+   "osm_display_name": "Parvathi Nagar Main Road, Renuka Nagar, Ballari, Bellary taluk, Ballari, Karnataka, 583101, India"
+  },
+  {
+   "district": "Ballari",
+   "city": "Ballari",
+   "query_name": "Kappagal Road",
+   "name": "Kappagal Road",
+   "lat": 15.16575,
+   "lng": 76.94039,
+   "osm_type": "way",
+   "osm_id": 351492112,
+   "osm_display_name": "Kappagal Road, Gandhinagara, Ballari, Bellary taluk, Ballari, Karnataka, 583103, India"
+  },
+  {
+   "district": "Shivamogga",
+   "city": "Shivamogga",
+   "query_name": "Durgigudi",
+   "name": "Durgigudi",
+   "lat": 13.93499,
+   "lng": 75.57337,
+   "osm_type": "node",
+   "osm_id": 3640983572,
+   "osm_display_name": "Durgigudi, Shivamogga, Shivamogga taluk, Shimoga, Karnataka, 577201, India"
+  },
+  {
+   "district": "Shivamogga",
+   "city": "Shivamogga",
+   "query_name": "Gopala",
+   "name": "Gopala",
+   "lat": 13.93408,
+   "lng": 75.54802,
+   "osm_type": "node",
+   "osm_id": 1906623434,
+   "osm_display_name": "Gopala Gowda Badavane, Shivamogga, Shivamogga taluk, Shimoga, Karnataka, 577201, India"
+  },
+  {
+   "district": "Shivamogga",
+   "city": "Shivamogga",
+   "query_name": "Gandhi Nagar",
+   "name": "Gandhi Nagar",
+   "lat": 14.16344,
+   "lng": 75.03905,
+   "osm_type": "way",
+   "osm_id": 726342151,
+   "osm_display_name": "Gandhi Nagar, Kambalikoppa, Sagara, Sagara taluk, Shimoga, Karnataka, 577401, India"
+  },
+  {
+   "district": "Tumakuru",
+   "city": "Tumakuru",
+   "query_name": "Kyathasandra",
+   "name": "Kyathasandra",
+   "lat": 13.31393,
+   "lng": 77.1453,
+   "osm_type": "way",
+   "osm_id": 414060589,
+   "osm_display_name": "Kyathasandra Govt. School Playground, SH94, Kyatasandra, Tumakuru, Tumkur taluk, Tumakuru, Karnataka, 572101, India"
+  },
+  {
+   "district": "Tumakuru",
+   "city": "Tumakuru",
+   "query_name": "Ashok Nagar",
+   "name": "Ashok Nagar",
+   "lat": 13.33527,
+   "lng": 77.11947,
+   "osm_type": "way",
+   "osm_id": 414063540,
+   "osm_display_name": "Ashok nagar 6th cross, Tumakuru, Tumkur taluk, Tumakuru, Karnataka, 572101, India"
+  }
+ ],
+ "rejected": [
+  {
+   "district": "Davanagere",
+   "query_name": "P J Extension",
+   "reason": "not found"
+  },
+  {
+   "district": "Davanagere",
+   "query_name": "Nittuvalli",
+   "reason": "not found"
+  },
+  {
+   "district": "Davanagere",
+   "query_name": "Vinobanagar",
+   "reason": "not found"
+  },
+  {
+   "district": "Davanagere",
+   "query_name": "Saraswathi Nagar",
+   "reason": "not found"
+  },
+  {
+   "district": "Dharwad",
+   "query_name": "Saptapur",
+   "reason": "not found"
+  },
+  {
+   "district": "Shivamogga",
+   "query_name": "Vinobanagar",
+   "reason": "not found"
+  },
+  {
+   "district": "Tumakuru",
+   "query_name": "SIT Extension",
+   "reason": "not found"
+  },
+  {
+   "district": "Tumakuru",
+   "query_name": "Batawadi",
+   "reason": "not found"
+  },
+  {
+   "district": "Kalaburagi",
+   "query_name": "Jewargi Colony",
+   "reason": "not found"
+  },
+  {
+   "district": "Kalaburagi",
+   "query_name": "Brahmapur",
+   "reason": "not found"
+  },
+  {
+   "district": "Kalaburagi",
+   "query_name": "Shah Bazar",
+   "reason": "not found"
+  },
+  {
+   "district": "Kalaburagi",
+   "query_name": "Aiwan-E-Shahi Area",
+   "reason": "not found"
+  }
+ ],
+ "source": "OpenStreetMap Nominatim (data (c) OpenStreetMap contributors, ODbL 1.0)"
+}

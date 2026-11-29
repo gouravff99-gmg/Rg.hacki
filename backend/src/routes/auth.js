@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { audit } from '../services/audit.js';
 import bcrypt from 'bcryptjs';
 import { db, now } from '../db.js';
 import { setSession, clearSession, getUser, requireAuth } from '../auth.js';
@@ -33,12 +34,35 @@ r.post('/register', (req, res) => {
   res.status(201).json({ user });
 });
 
+// Failed-attempt throttle per account identifier + IP (in memory): 10 failures in 15 minutes locks that pair for 15 minutes.
+const failures = new Map();
+const LIMIT = 10, WINDOW = 15 * 60e3;
 r.post('/login', (req, res) => {
-  const email = str(req.body.email, { field: 'email', max: 120 });
+  const workId = req.body.work_id ? str(req.body.work_id, { field: 'work_id', max: 20 }).toUpperCase() : null;
+  const email = workId ? null : str(req.body.email, { field: 'email', max: 120 });
   const pw = str(req.body.password, { field: 'password', max: 128 });
-  const row = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(email);
-  if (!row || !bcrypt.compareSync(pw, row.password_hash)) throw new HttpError(401, 'Incorrect email or password');
+  const key = `${workId || email.toLowerCase()}|${req.ip}`;
+  const recent = (failures.get(key) || []).filter((t) => Date.now() - t < WINDOW);
+  if (recent.length >= LIMIT) throw new HttpError(429, 'Too many failed sign-in attempts. Try again in 15 minutes.');
+  // Field workers sign in with their Work ID; only active worker accounts match.
+  const row = workId
+    ? db.prepare("SELECT id, password_hash, active FROM users WHERE work_id = ? AND role = 'staff' AND staff_role = 'worker'").get(workId)
+    : db.prepare('SELECT id, password_hash, active FROM users WHERE email = ?').get(email);
+  if (!row || !bcrypt.compareSync(pw, row.password_hash)) {
+    failures.set(key, [...recent, Date.now()]);
+    audit(req, 'auth:login_failed', workId || email);
+    throw new HttpError(401, workId ? 'Incorrect Work ID or password' : 'Incorrect email or password');
+  }
+  if (row.active === 0) throw new HttpError(403, 'This account has been deactivated. Contact your department.');
+  failures.delete(key);
   const user = getUser(row.id);
+  // Each login option accepts only its own role (Citizen / Department manager / Field worker / Admin).
+  const as = req.body.as;
+  const roleOf = user.role === 'staff' ? (user.staff_role === 'worker' ? 'worker' : 'manager') : user.role;
+  if (as && ['citizen', 'manager', 'worker', 'admin'].includes(as) && as !== roleOf) {
+    throw new HttpError(403, `This is not a ${{ citizen: 'citizen', manager: 'department manager', worker: 'field worker', admin: 'administrator' }[as]} account. Choose the matching sign-in option.`);
+  }
+  audit({ ...req, user, ip: req.ip }, 'auth:login', roleOf);
   setSession(res, user);
   res.json({ user });
 });

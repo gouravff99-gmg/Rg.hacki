@@ -17,7 +17,7 @@ export function AuthProvider({ children }) {
     user, meta,
     reloadMeta: () => api.get('/meta').then(setMeta),
     setUser,
-    async login(email, password) { const r = await api.post('/auth/login', { email, password }); setUser(r.user); return r.user; },
+    async login(email, password, workId, as) { const r = await api.post('/auth/login', { ...(workId ? { work_id: workId } : { email }), password, ...(as ? { as } : {}) }); setUser(r.user); return r.user; },
     async register(body) { const r = await api.post('/auth/register', body); setUser(r.user); return r.user; },
     async logout() { await api.post('/auth/logout'); setUser(null); },
   };

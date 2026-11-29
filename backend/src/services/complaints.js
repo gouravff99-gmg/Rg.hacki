@@ -2,6 +2,10 @@ import { db, now, tx } from '../db.js';
 import { bad, forbidden, notFound } from '../errors.js';
 import { findDuplicates, haversine } from './duplicates.js';
 import { notify, adminIds, staffIds } from './notify.js';
+import { fieldWorkFor, isWorker } from './fieldwork.js';
+import { escalationsFor, getEscalationConfig } from './escalation.js';
+
+const hasFieldWork = (complaintId) => !!db.prepare("SELECT 1 FROM worker_assignments WHERE complaint_id = ? AND status != 'removed'").get(complaintId);
 
 export const STATUSES = ['submitted', 'under_review', 'assigned', 'in_progress', 'resolved', 'rejected'];
 export const PRIORITIES = ['low', 'medium', 'high', 'critical'];
@@ -17,12 +21,12 @@ export const TRANSITIONS = {
   rejected: { under_review: ['admin'] },
 };
 
-// SLA state computed in SQL from real timestamps. at_risk = less than 25% of the window left.
+// SLA state computed in SQL from real timestamps. at_risk follows the admin-editable level-1 escalation threshold.
 export const SLA_SQL = (p = 'c') => `CASE
   WHEN ${p}.status = 'rejected' THEN 'closed'
   WHEN ${p}.status = 'resolved' THEN CASE WHEN ${p}.resolved_at <= ${p}.due_at THEN 'met' ELSE 'breached' END
   WHEN julianday(:now) > julianday(${p}.due_at) THEN 'overdue'
-  WHEN (julianday(${p}.due_at) - julianday(:now)) < 0.25 * (julianday(${p}.due_at) - julianday(${p}.created_at)) THEN 'at_risk'
+  WHEN (julianday(:now) - julianday(${p}.created_at)) >= COALESCE((SELECT when_window_used FROM escalation_config WHERE level = 1), 0.75) * (julianday(${p}.due_at) - julianday(${p}.created_at)) THEN 'at_risk'
   ELSE 'on_track' END`;
 
 export const slaHours = (priority) => db.prepare('SELECT hours FROM sla_policies WHERE priority = ?').get(priority)?.hours ?? 168;
@@ -43,12 +47,15 @@ export function nextCode(year) {
 /** Row-level access scope for a user. Returns SQL fragment + params. */
 export function scopeFor(user, p = 'c') {
   if (user.role === 'admin') return { sql: '1=1', params: {} };
+  // Field workers see only complaints they are (or were, not removed) assigned to.
+  if (user.role === 'staff' && user.staff_role === 'worker') return { sql: `EXISTS (SELECT 1 FROM worker_assignments wa WHERE wa.complaint_id = ${p}.id AND wa.worker_id = :scope_worker AND wa.status != 'removed')`, params: { scope_worker: user.id } };
   if (user.role === 'staff') return { sql: `${p}.department_id = :scope_dept`, params: { scope_dept: user.department_id ?? -1 } };
   return { sql: `${p}.citizen_id = :scope_user`, params: { scope_user: user.id } };
 }
 
 const BASE_SELECT = `SELECT c.id, c.code, c.title, c.description, c.status, c.priority, c.address, c.lat, c.lng, c.is_demo,
-  c.created_at, c.updated_at, c.assigned_at, c.due_at, c.resolved_at, c.duplicate_of,
+  c.created_at, c.updated_at, c.assigned_at, c.due_at, c.resolved_at, c.duplicate_of, c.work_status, c.damage_category, c.place, c.road_type, c.reopened_count,
+  c.locality, c.town, c.taluk, c.state, c.pincode, c.landmark, c.severity, c.safety_risk, c.department_feedback, c.citizen_confirmed_at,
   c.category_id, cat.name AS category_name, cat.slug AS category_slug,
   c.department_id, d.name AS department_name,
   c.citizen_id, u.name AS citizen_name,
@@ -110,7 +117,7 @@ export function getDetail(user, code) {
     WHERE e.complaint_id = ? ${internal ? '' : "AND e.visibility = 'public'"} ORDER BY e.created_at ASC, e.id ASC`).all(c.id)
     // Citizens see the role of officials, not their names.
     .map((e) => (internal || e.actor_role === 'citizen' ? e : { ...e, actor_name: e.actor_role === 'admin' ? 'Civic administration' : 'Department official' }));
-  const attachments = db.prepare(`SELECT a.id, a.kind, a.source, a.original_name, a.mime, a.size, a.created_at, u.role AS uploader_role,
+  const attachments = db.prepare(`SELECT a.id, a.kind, a.source, a.phase, a.completion_id, a.original_name, a.mime, a.size, a.created_at, u.role AS uploader_role,
     ${internal ? 'u.name' : "CASE WHEN u.role = 'citizen' THEN u.name WHEN u.role = 'staff' THEN 'Department official' ELSE 'Civic administration' END"} AS uploader_name
     FROM attachments a LEFT JOIN users u ON u.id = a.uploader_id WHERE a.complaint_id = ? ORDER BY a.id`).all(c.id);
   const confirmationList = user.role === 'admin'
@@ -152,8 +159,23 @@ export function getDetail(user, code) {
     confirmation_list: confirmationList, confirmed_by_me: confirmedByMe, linked_reports: linked, accountability,
     original_text: internal || c.citizen_id === user.id ? db.prepare('SELECT original_text FROM complaints WHERE id = ?').get(c.id).original_text : undefined,
     sla_hours: slaHours(c.priority),
-    allowed_transitions: Object.entries(TRANSITIONS[c.status] || {}).filter(([, roles]) => roles.includes(user.role)).map(([s]) => s),
+    ai_analysis: aiAnalysisFor(user, c.id),
+    escalation_policy: (() => { const e = getEscalationConfig(); return { policy_label: e.policy_label, is_demo_configuration: e.is_demo_configuration }; })(),
+    escalations: escalationsFor(c.id),
+    field: fieldWorkFor(user, c),
+    // Workers act through field-work actions; with field assignments, "resolved" happens only through verification.
+    allowed_transitions: isWorker(user) ? [] : Object.entries(TRANSITIONS[c.status] || {}).filter(([, roles]) => roles.includes(user.role))
+      .map(([s]) => s).filter((s) => !(s === 'resolved' && hasFieldWork(c.id))),
   };
+}
+
+/** Stored hybrid-AI analysis (as shown at submission). Citizens don't see raw provider error text. */
+function aiAnalysisFor(user, id) {
+  const raw = db.prepare('SELECT ai_analysis FROM complaints WHERE id = ?').get(id)?.ai_analysis;
+  if (!raw) return null;
+  const a = JSON.parse(raw);
+  if (user.role === 'citizen') a.providers = (a.providers || []).map(({ error, ...p }) => p);
+  return a;
 }
 
 const insAttachmentStmt = db.prepare('INSERT INTO attachments (complaint_id, uploader_id, kind, stored_name, original_name, mime, size, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -170,11 +192,15 @@ export function createComplaint(user, input, files = []) {
   return tx(() => {
     const code = nextCode(new Date(t).getUTCFullYear());
     const { lastInsertRowid } = db.prepare(`INSERT INTO complaints (code, title, description, category_id, citizen_id, priority, status, address, lat, lng, is_demo,
-      district_id, original_text, input_language, ai_assisted, suggested_department_id, suggested_priority, created_at, updated_at, due_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(code, input.title, input.description, category.id, user.id, priority,
+      district_id, original_text, input_language, ai_assisted, suggested_department_id, suggested_priority, damage_category, place, road_type, ai_analysis,
+      locality, town, taluk, state, pincode, landmark, severity, safety_risk, department_feedback, created_at, updated_at, due_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(code, input.title, input.description, category.id, user.id, priority,
       input.address ?? null, input.lat ?? null, input.lng ?? null, input.is_demo ? 1 : 0,
       input.district_id ?? null, input.original_text ?? null, input.input_language ?? null, input.ai_assisted ? 1 : 0,
-      input.suggested_department_id ?? null, input.suggested_priority ?? null, t, t, addHours(t, slaHours(priority)));
+      input.suggested_department_id ?? null, input.suggested_priority ?? null, input.damage_category ?? null, input.place ?? null,
+      input.road_type ?? input.ai_analysis?.rules?.road_type ?? null, input.ai_analysis ? JSON.stringify(input.ai_analysis) : null,
+      input.locality ?? null, input.town ?? null, input.taluk ?? null, input.state ?? null, input.pincode ?? null, input.landmark ?? null,
+      input.severity ?? null, input.safety_risk ?? null, input.department_feedback ?? null, t, t, addHours(t, slaHours(priority)));
     const id = Number(lastInsertRowid);
     addEvent({ complaint_id: id, type: 'status', to_status: 'submitted', message: 'Complaint submitted', actor_id: user.id, created_at: t });
     for (const f of files) insAttachment.run(id, user.id, 'evidence', f, t);
@@ -187,6 +213,7 @@ export function createComplaint(user, input, files = []) {
         .run(id, d.id, d.score, d.text_score, d.distance_m, JSON.stringify(d.reasons), t);
     }
     notify([user.id], id, `Complaint ${code} received`, `"${input.title}" was submitted and is awaiting review.`, t);
+    if (input.department_feedback) addEvent({ complaint_id: id, type: 'note', message: `Citizen reports the suggested department looks incorrect: ${input.department_feedback}`, visibility: 'internal', actor_id: user.id, created_at: t });
     notify(adminIds(), id, `New complaint ${code}`, `${category.name}: ${input.title}${dups.length ? ` (${dups.length} possible duplicate${dups.length > 1 ? 's' : ''} flagged)` : ''}`, t);
     return { id, code, duplicates: dups.length };
   });
@@ -223,7 +250,9 @@ export function setPriority(user, code, priority) {
 }
 
 export function changeStatus(user, code, to, message) {
+  if (isWorker(user)) throw forbidden('Field workers update progress through their assignment actions');
   const c = loadForUser(user, code);
+  if (to === 'resolved' && hasFieldWork(c.id)) throw bad("This complaint has field workers assigned. It is resolved by verifying the worker's completion report.");
   const allowed = TRANSITIONS[c.status]?.[to];
   if (!allowed) throw bad(`Cannot move from ${STATUS_LABEL[c.status]} to ${STATUS_LABEL[to] || to}`);
   if (!allowed.includes(user.role)) throw forbidden();
@@ -257,6 +286,7 @@ export function addNote(user, code, { type, message, shared }) {
 
 export function addResolutionEvidence(user, code, files) {
   if (user.role === 'citizen') throw forbidden();
+  if (isWorker(user)) throw forbidden('Field workers upload photos with their completion report');
   const c = loadForUser(user, code);
   if (!files.length) throw bad('Please attach at least one file');
   tx(() => {
@@ -375,18 +405,47 @@ export function confirmUnresolved(user, code, note) {
   if (own && c.status !== 'resolved') throw bad('You reported this issue. Other citizens can confirm it; you can add a reply on your complaint instead.');
   const afterResolution = c.status === 'resolved' ? 1 : 0;
   const t = now();
+  // The owner may reopen again after each new resolution; the event log keeps every earlier reopen.
+  if (own && afterResolution) db.prepare('DELETE FROM complaint_confirmations WHERE complaint_id = ? AND user_id = ?').run(c.id, user.id);
   try {
     db.prepare('INSERT INTO complaint_confirmations (complaint_id, user_id, note, after_resolution, created_at) VALUES (?, ?, ?, ?, ?)').run(c.id, user.id, note || null, afterResolution, t);
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) throw bad('You have already confirmed this issue');
     throw e;
   }
+  if (own && afterResolution) reopenByCitizen(user, c, note, t);
   const count = db.prepare('SELECT COUNT(*) AS n FROM complaint_confirmations WHERE complaint_id = ?').get(c.id).n;
   const what = afterResolution ? 'reports the problem is NOT fixed after resolution' : 'confirms the problem is still unresolved';
   const recipients = c.department_id ? [...staffIds(c.department_id), ...adminIds()] : adminIds();
   notify(recipients, c.id, `${c.code}: a citizen ${what}`, `${count} unique confirmation${count > 1 ? 's' : ''} so far.${note ? ` Note: ${note}` : ''}`, t);
   if (!own) notify([c.citizen_id], c.id, `Another citizen confirmed ${c.code}`, `${count} citizen${count > 1 ? 's have' : ' has'} confirmed this issue is still unresolved.`, t);
   return { confirmations: count };
+}
+
+/**
+ * The reporting citizen says a resolved complaint is STILL BROKEN: it goes back to the department (in progress), field
+ * workers are asked for rework, and the previous resolution stays in history (events, approved completion reports).
+ */
+function reopenByCitizen(user, c, note, t) {
+  tx(() => {
+    db.prepare("UPDATE complaints SET status = 'in_progress', resolved_at = NULL, reopened_count = reopened_count + 1, updated_at = ?, work_status = CASE WHEN work_status IS NULL THEN NULL ELSE 'rework_requested' END WHERE id = ?").run(t, c.id);
+    db.prepare("UPDATE worker_assignments SET status = 'started' WHERE complaint_id = ? AND status = 'completed'").run(c.id);
+    addEvent({ complaint_id: c.id, type: 'status', from_status: 'resolved', to_status: 'in_progress', message: `Reopened by the citizen: still broken${note ? ` — ${note}` : ''}`, actor_id: user.id, created_at: t });
+  });
+  const workers = db.prepare("SELECT DISTINCT worker_id FROM worker_assignments WHERE complaint_id = ? AND status != 'removed'").all(c.id).map((r) => r.worker_id);
+  notify(workers, c.id, `${c.code} reopened`, 'The citizen reports the problem is still not fixed. Please revisit the site.', t);
+}
+
+/** The reporting citizen confirms that the department-verified repair really fixed the problem. */
+export function confirmResolved(user, code) {
+  const c = publicComplaint(code);
+  if (!c || c.citizen_id !== user.id) throw notFound('Complaint not found');
+  if (c.status !== 'resolved') throw bad('You can confirm only after the department has marked the complaint resolved');
+  const t = now();
+  db.prepare('UPDATE complaints SET citizen_confirmed_at = ?, updated_at = ? WHERE id = ?').run(t, t, c.id);
+  addEvent({ complaint_id: c.id, type: 'note', message: 'The citizen confirmed the issue is resolved', actor_id: user.id, created_at: t });
+  if (c.department_id) notify(staffIds(c.department_id), c.id, `${c.code}: citizen confirmed the fix`, 'The citizen confirmed the problem is resolved.', t);
+  return { confirmed_at: t };
 }
 
 export function withdrawConfirmation(user, code) {
@@ -436,15 +495,41 @@ export function similarComplaints(user, input) {
  * measure: all | open | overdue. Levels: high >= max(3, 67% of busiest cell); moderate >= max(2, 34%); otherwise low.
  * Officials see the (scoped) complaints inside each cell; citizens get aggregated counts only.
  */
+const SEVERITY_LABEL = { low: 'Low', moderate: 'Medium', high: 'High' };
+const STATUS_TEXT = { submitted: 'Submitted', under_review: 'Submitted', assigned: 'Assigned', in_progress: 'In Progress', resolved: 'Resolved' };
+/** Located complaints as map points, same shape as the demo points. Citizens see all (counts/categories), never titles or names. */
+export function mapPoints(user) {
+  const official = user.role !== 'citizen';
+  const scope = official ? scopeFor(user) : { sql: '1=1', params: {} };
+  const t = now();
+  return { metadata: { source: 'live' }, points: db.prepare(`SELECT c.code, c.status, c.lat, c.lng, c.created_at, c.resolved_at, c.due_at, c.severity, c.priority, c.damage_category,
+      c.locality, c.town, c.taluk, dist.name AS district, cat.name AS category_name
+      FROM complaints c LEFT JOIN districts dist ON dist.id = c.district_id JOIN categories cat ON cat.id = c.category_id
+      WHERE ${scope.sql} AND c.status != 'rejected' AND c.lat IS NOT NULL AND c.lng IS NOT NULL`).all(scope.params).map((r) => ({
+      id: r.code, district: r.district, taluk: r.taluk, locality: r.locality || r.town, lat: r.lat, lng: r.lng,
+      category: DAMAGE_TEXT[r.damage_category] || r.category_name,
+      severity: r.priority === 'critical' ? 'Critical' : SEVERITY_LABEL[r.severity] || null,
+      status: r.status !== 'resolved' && r.due_at < t ? 'Overdue' : STATUS_TEXT[r.status] || r.status, reported: r.created_at, resolved: r.resolved_at })) };
+}
+const DAMAGE_TEXT = { pothole: 'Pothole', longitudinal_crack: 'Road crack', transverse_crack: 'Road crack', alligator_crack: 'Road crack', broken_road: 'Damaged surface',
+  damaged_pavement: 'Damaged surface', road_erosion: 'Road erosion', damaged_shoulder: 'Damaged shoulder', waterlogging: 'Waterlogging' };
+
 export function heatmap(user, q = {}) {
   const official = user.role !== 'citizen';
   const scope = official ? scopeFor(user) : { sql: '1=1', params: {} };
   const params = { ...scope.params, now: now() };
   const where = [scope.sql, "c.status != 'rejected'"];
   if (q.category) { where.push('c.category_id = :category'); params.category = Number(q.category); }
+  if (q.damage) { where.push('c.damage_category = :damage'); params.damage = String(q.damage); }
+  // Geographic + severity + status filters (exact match on stored values; options come from the data itself).
+  for (const k of ['state', 'taluk', 'town', 'locality', 'severity']) if (q[k]) { where.push(`c.${k} = :${k}`); params[k] = String(q[k]).slice(0, 120); }
+  if (q.district) { where.push('c.district_id = :district'); params.district = Number(q.district); }
+  if (q.status && STATUSES.includes(q.status)) { where.push('c.status = :status'); params.status = q.status; }
   if (q.from) { where.push('c.created_at >= :from'); params.from = new Date(String(q.from)).toISOString(); }
   if (q.to) { where.push('c.created_at < :to'); params.to = new Date(new Date(String(q.to)).getTime() + 86400e3).toISOString(); }
-  const rows = db.prepare(`SELECT c.code, c.title, c.status, c.lat, c.lng, c.due_at FROM complaints c WHERE ${where.join(' AND ')}`).all(params);
+  const rows = db.prepare(`SELECT c.code, c.title, c.status, c.lat, c.lng, c.due_at, c.resolved_at, c.district_id, dist.name AS district_name,
+    c.state, c.taluk, c.town, c.locality, c.severity, cat.name AS category_name
+    FROM complaints c LEFT JOIN districts dist ON dist.id = c.district_id JOIN categories cat ON cat.id = c.category_id WHERE ${where.join(' AND ')}`).all(params);
   const isOpen = (r) => r.status !== 'resolved';
   const isOverdue = (r) => isOpen(r) && r.due_at < params.now;
   const measure = ['open', 'overdue'].includes(q.measure) ? q.measure : 'all';
@@ -467,5 +552,36 @@ export function heatmap(user, q = {}) {
   const max = Math.max(0, ...[...cells.values()].map((c) => c.n));
   const highMin = Math.max(3, Math.ceil(0.67 * max)), modMin = Math.max(2, Math.ceil(0.34 * max));
   const out = [...cells.values()].map(({ items, ...c }) => ({ ...c, level: c.n >= highMin ? 'high' : c.n >= modMin ? 'moderate' : 'low', ...(official ? { items } : {}) }));
-  return { measure, cell_m: cellM, totals, located: located.length, unlocated: chosen.length - located.length, thresholds: { moderate: modMin, high: highMin }, cells: out };
+  // District layer: real complaints with a district and coordinates, placed at the mean of their coordinates.
+  const byDistrict = new Map();
+  for (const r of rows) {
+    if (!r.district_id || r.lat === null) continue;
+    if (!byDistrict.has(r.district_id)) byDistrict.set(r.district_id, { id: r.district_id, name: r.district_name, lat: 0, lng: 0, total: 0, resolved: 0, pending: 0, overdue: 0, met: 0 });
+    const d = byDistrict.get(r.district_id);
+    d.lat += r.lat; d.lng += r.lng; d.total += 1;
+    if (r.status === 'resolved') { d.resolved += 1; if (r.resolved_at <= r.due_at) d.met += 1; } else d.pending += 1;
+    if (isOverdue(r)) d.overdue += 1;
+  }
+  const districts = [...byDistrict.values()].map((d) => ({ ...d, lat: d.lat / d.total, lng: d.lng / d.total, sla_met_pct: d.resolved ? Math.round((100 * d.met) / d.resolved) : null }));
+  // Category breakdown and locality explorer (counts only; no personal data).
+  const count = (list, key) => Object.entries(list.reduce((m, r) => { const k = r[key]; if (k) m[k] = (m[k] || 0) + 1; return m; }, {})).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n);
+  const byLocality = new Map();
+  for (const r of chosen) {
+    const name = r.locality || r.town;
+    if (!name) continue;
+    const key = `${name}|${r.district_name || ''}`;
+    if (!byLocality.has(key)) byLocality.set(key, { name, district: r.district_name, taluk: r.taluk, state: r.state, total: 0, open: 0, overdue: 0, lat: 0, lng: 0, located: 0, categories: {} });
+    const l = byLocality.get(key);
+    l.total += 1; if (isOpen(r)) l.open += 1; if (isOverdue(r)) l.overdue += 1;
+    l.categories[r.category_name] = (l.categories[r.category_name] || 0) + 1;
+    if (r.lat !== null) { l.lat += r.lat; l.lng += r.lng; l.located += 1; }
+  }
+  const localities = [...byLocality.values()].map(({ lat, lng, located: nLoc, categories, ...l }) => ({ ...l, center: nLoc ? { lat: lat / nLoc, lng: lng / nLoc } : null,
+    categories: Object.entries(categories).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n) })).sort((a, b) => b.total - a.total).slice(0, 100);
+  // Filter options from all visible (unfiltered) records, so every option yields results.
+  const opt = (col) => db.prepare(`SELECT DISTINCT ${col} AS v FROM complaints c WHERE ${scope.sql} AND c.status != 'rejected' AND ${col} IS NOT NULL AND ${col} != '' ORDER BY v LIMIT 300`).all(scope.params).map((r) => r.v);
+  const options = { states: opt('c.state'), taluks: opt('c.taluk'), towns: opt('c.town'), localities: opt('c.locality'),
+    districts: db.prepare(`SELECT DISTINCT d.id, d.name FROM complaints c JOIN districts d ON d.id = c.district_id WHERE ${scope.sql} AND c.status != 'rejected' ORDER BY d.name`).all(scope.params) };
+  return { source: 'live', measure, cell_m: cellM, totals, located: located.length, unlocated: chosen.length - located.length, thresholds: { moderate: modMin, high: highMin },
+    cells: out, districts, by_category: count(chosen, 'category_name'), by_severity: count(chosen, 'severity'), localities, options };
 }

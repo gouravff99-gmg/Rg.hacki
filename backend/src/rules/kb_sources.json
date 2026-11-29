@@ -1,0 +1,59 @@
+{
+  "_note": "Metadata for the road-sector PDFs in the Desktop 'rg folder'. Titles, issuers and dates were read from each document's own front pages. source_url is null where the document does not state it; do not fill it in without verifying. road_type: all | national_highway | state_road | municipal_road | rural_road.",
+  "documents": [
+    {
+      "file": "irc.gov.in.138.2023.pdf",
+      "title": "IRC:82-2023 Code of Practice for Maintenance of Bituminous Roads (Second Revision)",
+      "organization": "Indian Roads Congress",
+      "published": "2023",
+      "road_type": "all",
+      "category": "maintenance_code",
+      "source_url": null
+    },
+    {
+      "file": "Managing Maintenance of  rural roads.pdf",
+      "title": "Managing Maintenance of Rural Roads - Guidance Note for States",
+      "organization": "National Rural Roads Development Agency, Ministry of Rural Development",
+      "published": "October 2014",
+      "road_type": "rural_road",
+      "category": "maintenance_guidance",
+      "source_url": null
+    },
+    {
+      "file": "qulaity assurance of the rural roads.pdf",
+      "title": "Quality Assurance Handbook for Rural Roads, Volume II - Equipment and Test Procedures",
+      "organization": "National Rural Roads Development Agency, Ministry of Rural Development",
+      "published": "May 2007",
+      "road_type": "rural_road",
+      "category": "quality_assurance",
+      "source_url": null
+    },
+    {
+      "file": "RRSMmay2016.pdf",
+      "title": "Rural Road Safety Manual - Promoting Safer Connectivity in Rural India",
+      "organization": "National Rural Roads Development Agency, Ministry of Rural Development",
+      "published": "20 May 2016 (final revision)",
+      "road_type": "rural_road",
+      "category": "road_safety",
+      "source_url": null
+    },
+    {
+      "file": "Annex_4-PBMC_bid_document_issued_on_06-07-2023.pdf",
+      "title": "Request for Proposal - Performance Based Maintenance Contracts (PBMC), model bid document",
+      "organization": "Ministry of Road Transport & Highways",
+      "published": "July 2023 (draft)",
+      "road_type": "national_highway",
+      "category": "maintenance_contract",
+      "source_url": null
+    },
+    {
+      "file": "karnataka , road guideline pwd.pdf",
+      "title": "Karnataka PWD, Ports & IWTD - State Level Technical Advisory & Estimates Review Committee notes",
+      "organization": "Karnataka Public Works Department, Ports and Inland Water Transport Department",
+      "published": null,
+      "road_type": "state_road",
+      "category": "technical_guidance",
+      "source_url": null
+    }
+  ]
+}

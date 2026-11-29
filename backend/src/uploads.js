@@ -16,7 +16,7 @@ export const detectType = (buf) => SIGNATURES.find((s) => buf.length >= 12 && s.
 
 export const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: config.maxUploadBytes, files: config.maxFiles, fields: 20 },
+  limits: { fileSize: config.maxUploadBytes, files: config.maxFiles, fields: 40 }, // a full complaint form sends ~30 text fields
 });
 
 const safeName = (n) => path.basename(String(n)).replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'file';

@@ -3,6 +3,7 @@ import { PlusCircle } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { ComplaintTable } from '../components/Complaints.jsx';
 
+import { t } from '../lib/i18n.jsx';
 export default function ComplaintsPage() {
   const { user } = useAuth();
   const head = {
@@ -10,7 +11,7 @@ export default function ComplaintsPage() {
     admin: ['Complaint management', 'Search, filter and review every complaint across the city.'],
     staff: ['Assigned complaints', `Complaints routed to ${user.department_name || 'your department'}.`],
   }[user.role];
-  const cta = <Link className="btn btn-accent" to="/app/complaints/new"><PlusCircle aria-hidden />Report an issue</Link>;
+  const cta = <Link className="btn btn-accent" to="/app/complaints/new"><PlusCircle aria-hidden />{t('Report an issue')}</Link>;
   return (
     <>
       <div className="page-head">

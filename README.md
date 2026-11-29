@@ -1,97 +1,163 @@
 # CIVITRACE — Intelligent Civic Accountability Platform (FS-PS02)
 
-Citizens report civic issues with photos and a map pin, get a unique ID (`CIV-2026-000001`) and track every step.
-Administrators review, detect duplicates, assign departments, set priority and monitor SLAs.
-Department officials work their queue, post updates and attach resolution evidence.
+Citizens report civic issues (text, voice, photos, GPS) and get a unique ID (`CIV-2026-000001`). An AI assistant (Gemini + RAG)
+drafts a structured complaint and suggests the department; the citizen confirms. Administrators review and assign departments;
+department managers assign field workers; workers repair, upload completion photos; managers verify. Every role sees the same record.
 
 ## Run
 
 ```bash
 npm install        # once, from the project root (installs backend + frontend)
-npm run dev        # starts both: API on http://localhost:4000, app on http://localhost:5173
+npm run dev        # API on http://localhost:4000, app on http://localhost:5173
 ```
 
-Open **http://localhost:5173**. Requires Node 22.13+ (uses the built-in `node:sqlite`, no native build step).
+Open **http://localhost:5173**. Requires Node 22.13+. The database is created in `backend/data/` on first start.
+One side only: `npm run dev:backend` / `npm run dev:frontend`. Tests: `npm test`. Production: `npm run build` then `npm start`.
 
-Run one side only, from the root: `npm run dev:backend` / `npm run dev:frontend`
-(or `cd backend && npm run dev` / `cd frontend && npm run dev`).
-
-Other root scripts: `npm test` (backend tests), `npm run build` then `npm start` (backend serves the built app on :4000).
-
-## Project structure
+## Configuration (`backend/.env`, git-ignored)
 
 ```
-RG.hacki/
-├── package.json          root: npm workspaces; `npm run dev` starts both apps
-├── backend/              API server (Express 5 + SQLite)
-│   ├── package.json      npm run dev | start | test
-│   ├── .env.example      optional settings (copy to backend/.env)
-│   ├── src/
-│   │   ├── index.js      entry: seeds the database, listens on :4000
-│   │   ├── app.js        middleware, routes, error handling
-│   │   ├── config.js     env + paths
-│   │   ├── db.js         schema, transactions
-│   │   ├── auth.js       session cookie (JWT, httpOnly), role guards
-│   │   ├── errors.js     HTTP errors + input validators
-│   │   ├── uploads.js    file validation (magic bytes, 5 MB, 4 files)
-│   │   ├── seed.js       departments, categories, SLA, demo accounts + complaints
-│   │   ├── routes/       auth.js, complaints.js, admin.js
-│   │   └── services/     complaints.js (workflow, SLA, stats), duplicates.js (TF-IDF), notify.js
-│   ├── test/api.test.js
-│   └── data/             created at runtime: database + uploads (git-ignored)
-└── frontend/             web app (React 19 + Vite)
-    ├── package.json      npm run dev | build | preview
-    ├── index.html
-    ├── vite.config.js    dev server :5173, proxies /api → :4000
-    └── src/
-        ├── main.jsx      routes
-        ├── styles.css    design system (tokens + components)
-        ├── lib/          api client, auth context, hooks, formatting
-        ├── components/   Shell, ui (modal/toast/badges), Complaints (table/timeline/upload), Charts, MapView
-        └── pages/        Landing, Auth, Dashboard, NewComplaint, ComplaintDetail, ComplaintsPage,
-                          MapPage, Duplicates, Settings, Account
+GEMINI_API_KEY=        # from https://aistudio.google.com/apikey — server-side only, never sent to the browser
+GEMINI_MODEL=          # optional, e.g. gemini-3.8-flash; empty = auto-select via the Models API
+GEMINI_FALLBACK_MODELS= # optional comma list; default = other available flash models, then flash-lite
+DATASET_DIR=           # road-damage dataset folder (auto-detected on the Desktop)
+ANTHROPIC_API_KEY=     # optional secondary provider (Claude, CLAUDE_MODEL default claude-haiku-5-5)
+RG_FOLDER=             # road-sector PDFs for the knowledge base (auto-detected: Desktop
+g folder)
 ```
+
+`backend/.env.example` documents every setting — keep real keys out of it (it is committed).
+Gemini models are tried in order; overloaded (503/504), unavailable (404) or rate-limited (429) models are skipped for a while
+and the next is used, within a time budget. Check the connection as an admin: `GET /api/admin/ai-status`.
+
+## Hybrid AI pipeline (road sector)
+
+```
+photo ──► Vision (Gemini)            vision.js      category, visual severity, image quality → stored server-side (analysis_id)
+text  ──► RAG retrieval              knowledge.js   BM25 + embeddings over the indexed PDFs, road-type filtered, real page numbers
+      ──► LLM understanding          ai.js          Gemini (primary) → Claude Haiku (secondary, text only) → local drafter
+          + grounded guidance                       must cite retrieved passage ids; uncited/fabricated ids are dropped
+      ──► Rule Engine                rules.js       issue map, road ownership → department, priority from evidence, SLA
+      ──► backend validation + save  complaints.js  analysis stored with the complaint; officials make every decision
+```
+
+Gemini recommends, RAG supplies text, the Rule Engine validates, the backend authorises and stores, officials decide.
+Rule configuration: `backend/src/rules/road_rules.json` (**demo configuration** — road-ownership routing and SLA hours are
+not official jurisdiction or government deadlines). Unknown road ownership → `PENDING_JURISDICTION_REVIEW`, never guessed.
+
+**Knowledge base.** `npm run kb:ingest --prefix backend` imports the PDFs listed in `backend/src/rules/kb_sources.json` from the
+Desktop *rg folder* (originals are only read; copies go to `backend/data/kb/`). Pipeline: pypdf page text → cleaning (legacy
+Kannada-font mojibake removed) → paragraph chunks that never cross a page → duplicate removal → `gemini-embedding-001` vectors
+stored once in SQLite. A document shows **Indexed** only when every chunk has an embedding; otherwise **Requires review**
+(keyword search still works). Admins manage it at *Knowledge base & AI* (upload, versions, chunks, search, re-index, remove,
+provider health). Quality check: `npm run kb:eval --prefix backend` (manually verified questions; see results below).
+Connection checks: `npm run gemini:check --prefix backend` and `npm run claude:check --prefix backend` (the latter needs `ANTHROPIC_API_KEY`).
+
+Python with `pypdf` is required for ingestion (`pip install pypdf`). Embeddings on the Gemini free tier are limited to
+100 texts/minute and a daily cap; ingestion paces itself, and an interrupted run resumes without re-embedding.
+
+## Citizen, field worker and admin features (work.mm.md)
+
+- **Reporting:** *AI-assisted* (description + photo → every field filled, editable, uncertain fields highlighted, final
+  confirmation dialog) or *Manual form*. Progress shows four real steps: photo check, understanding, guidance, department.
+  Changing road type / damage type in review re-runs only the Rule Engine (`POST /api/complaints/draft/:id/rules`, no AI call).
+- **Location:** *Detect my location* fills locality, town, taluk, district, state and PIN from OpenStreetMap; every field is
+  editable; a district is only filled from the geocoder's district field, never guessed from a city name.
+- **Photos:** severity criteria, safety risk, confidence, quality flags (blurry / dark / far / low resolution / not a road),
+  "try another photo" on low confidence. Gemini first, Claude Haiku as image fallback (`CLAUDE_VISION`). Large phone photos and
+  HEIC are compressed in the browser with EXIF orientation applied; photos within limits are uploaded byte-identical.
+- **Department:** recommended by the Rule Engine; the citizen confirms or reports it as incorrect (stored and shown to officials).
+- **Field workers:** sign in with their Work ID (*Field worker* tab on the login page); see task, manager and photos; upload
+  before-work and after-work photos; cannot verify their own work. 10 failed sign-ins lock an identifier for 15 minutes.
+- **Road issue heatmap:** filters for state, district, taluk, town, locality, category, severity, status; category breakdown
+  and locality explorer. Only live application records are shown; no demo or external data is mixed in.
+- **District analytics:** total, resolved, pending, overdue, average time, resolution rate, SLA compliance, reopened, score,
+  rank, per-indicator contribution, sortable table, comparison chart. External official data: *Data unavailable* (none integrated).
+- **Design:** tokens adopted from the rg-folder design (Newsreader + Inter, monochrome, pill buttons) in `frontend/src/styles.css`.
+
+Tests: `npm test --prefix backend` (25 tests incl. `test/workflow.test.js`, the full end-to-end flow, failure cases and escalation policy).
 
 ## Demo accounts
 
 | Role | Email | Password |
 |---|---|---|
 | Administrator | admin@civitrace.demo | Admin@2026 |
-| Citizen | citizen@civitrace.demo | Citizen@2026 |
-| Citizen | vikram@civitrace.demo | Citizen@2026 |
-| Roads dept. | roads@civitrace.demo | Staff@2026 |
-| Waste dept. | waste@civitrace.demo | Staff@2026 |
-| Water dept. | water@civitrace.demo | Staff@2026 |
-| Street lighting | lights@civitrace.demo | Staff@2026 |
-| Drainage dept. | drainage@civitrace.demo | Staff@2026 |
+| Citizen | citizen@civitrace.demo, vikram@civitrace.demo | Citizen@2026 |
+| Roads dept. manager | roads@civitrace.demo | Staff@2026 |
+| Other dept. managers | waste@ / water@ / lights@ / drainage@civitrace.demo | Staff@2026 |
+| Roads field workers (DEMO) | worker1@ … worker4@civitrace.demo (WORK-1001 … WORK-1004) | Worker@2026 |
 
-No demo complaints are seeded: the platform starts empty and every complaint, notification and metric comes from real use. On each start, any complaints seeded by older versions (`is_demo = 1`) are removed together with their notifications, events and files; real submissions are never touched.
+Work IDs are demo labels, not employee credentials. No demo complaints are seeded; complaints come from real use.
 
-## AI-assisted drafting
+## Road-damage dataset (RDD2022 India)
 
-Set `ANTHROPIC_API_KEY` in `backend/.env` to draft complaints with Claude (`claude-opus-5-5`, structured output, server-side refusal fallback enabled). The key stays on the server. Without a key, a local rule-based drafter (English, Kannada and Hindi keywords) is used and labelled as such in the UI. Either way the citizen reviews the proposal, must confirm the department (or leave it to the administrator), and nothing is submitted automatically.
+Kept outside the repository in one folder: `Desktop/CIVITRACE_Road_Damage_Dataset` (see its `README.md`).
+Build or rebuild it with the scripts in `backend/scripts/dataset/` (Python 3 + Pillow):
 
-## Demo script (≈6 min)
-1. Sign in as the citizen → **Profile**: add phone, locality, preferred language (ಕನ್ನಡ), photo.
-2. **Report an issue** → allow location (GPS becomes the pin; drag to adjust) → describe the problem in your words or by voice → **Capture live photo** → **Understand my complaint** → review → confirm department → submit.
-3. Sign in as `vikram@…` → report the same problem nearby → the **Similar open reports** panel offers **Still broken** on the first report. **Map** → *Demonstrate Live Location* → Stop.
-4. Sign in as admin → the complaint shows accountability (1 citizen confirms) → set district → **Assign** (citizen-confirmed department preselected). **Map → Heatmap**, **District performance** (real data, or the labelled synthetic preview).
-5. Sign in as `roads@…` → **Start work** → **Mark resolved** with an after-photo (camera or file).
-6. Back as the citizen → **Before and after** comparison (side by side or slider), timeline and notifications; **Problem is not fixed** if it isn't.
+```bash
+python download_rdd2022_india.py   # official Figshare mirror, India entries only, CRC-verified, safe extraction
+python prepare_dataset.py          # metadata, category folders, RAG chunks, SQLite FTS5 index, summary report
+python optimize_dataset.py         # verifies extraction, drops the ZIP, thumbnails, damage crops, few-shot set
+```
 
-## How it works
+9,665 images (7,706 annotated; 8,203 damage objects: pothole 3,187, alligator 2,021, longitudinal 1,555, transverse 68).
+Licence: CC BY-SA 4.0 (README) / CC BY 4.0 (Figshare). Cite Arya et al. (2024), *Geoscience Data Journal* 11(4).
+The dataset is DEMO reference data only: it is never inserted as complaints and has no locations.
 
-**Data model:** users (citizen/admin/staff), departments, categories (default dept + priority), sla_policies, complaints, complaint_events (status/assignment/priority/notes/clarifications — the audit timeline, public or internal), attachments (evidence/resolution), duplicate_suggestions, notifications, id_counters (collision-free yearly ID sequence inside a transaction).
+## Demo script
 
-**Workflow:** Submitted → Under Review → Assigned → In Progress → Resolved, with Rejected and admin reopen. Transitions and the roles allowed to make them are enforced on the server; resolve/reject require a message.
+1. **Citizen** → Report an issue → *Detect location* (fills "District, Place") → *Capture live photo* → *Analyse photo with AI*
+   (suggestion + labelled DEMO examples) → describe in English/ಕನ್ನಡ/हिन्दी or by voice → *Understand my complaint* →
+   review (department, damage type, place, SLA, sources) → tick the department confirmation → submit.
+2. **Admin** → assign the department (the citizen-confirmed one is preselected).
+3. **Roads manager** (`roads@`) → *Assign field workers* → pick WORK-1001 (+ instructions).
+4. **Worker** (`worker1@`) → My assignments → Accept → Start work → *Upload photos & submit report*.
+5. **Manager** → *Review completion evidence* → request rework or approve. Only approval resolves the complaint.
+6. **Citizen** → progress (sent → worker assigned → work started → repair completed → verified), before/after photos, notifications.
+7. **Admin** → full history, Map → Heatmap (district layer, damage filter, DEMO dataset panel), District performance.
 
-**Security:** all authorization is server-side and row-scoped (citizens: own complaints; staff: their department; others get 404). Passwords are bcrypt-hashed. Uploads are checked by content (JPEG/PNG/WEBP/PDF), size-limited, stored under random names and served only through an authorized endpoint.
+## Architecture
 
-**District ranking:** pure function in `backend/src/services/ranking.js`; every component is a rate (resolution rate, SLA compliance, overdue rate, citizen-confirmed-unresolved rate, median-time speed), districts with fewer than 3 complaints are not ranked, and the method is shown on the page.
+```
+backend/src/
+  services/complaints.js   workflow, scoping, SLA, stats, heatmap, confirmations
+  services/fieldwork.js    worker assignments, completion reports, verification
+  services/gemini.js       Gemini client: model discovery, fallback chain, retries, errors
+  services/vision.js       road-damage photo classification (+ few-shot dataset crops, result cache)
+  services/ai.js           pipeline orchestration: vision result + RAG → Gemini → Claude Haiku → local; grounding check
+  services/knowledge.js    road-sector knowledge base: ingestion, chunks, embeddings, hybrid retrieval
+  services/rules.js        deterministic Rule Engine (src/rules/road_rules.json)
+  services/escalation.js   automatic SLA sweep + admin-editable demo escalation policy
+  services/audit.js        append-only audit log for sign-ins and admin changes
+  services/providers.js    AI provider health (admin monitor)
+  services/rag.js          SQLite FTS5/BM25 retrieval: civic rules (live DB) + dataset index
+  services/geocode.js      reverse geocoding (OpenStreetMap Nominatim, cached, 1 req/s)
+backend/scripts/           dataset scripts, eval_vision*.mjs (accuracy checks with your key)
+frontend/src/              React app (pages/, components/FieldWork.jsx, Capture.jsx, MapView.jsx, Heat.jsx …)
+```
+
+Statuses stay Submitted → Under Review → Assigned → In Progress → Resolved/Rejected (SLA and analytics unchanged); field
+stages are tracked in `work_status`. With field workers assigned, a complaint is resolved only by an approved verification.
 
 ## Known limitations
-- Map tiles come from openstreetmap.org and need internet; voice input uses the browser's speech service (Chrome/Edge) and may also need internet.
-- Geolocation, camera and voice need HTTPS or localhost.
-- Without an API key, drafting is rule-based: no translation or real rewriting.
-- Duplicate detection uses text, category and distance; there is no image similarity.
-- Notifications are in-app (polled every 20 s), not email/SMS.
+
+- **Photo classification is a suggestion.** Measured with the currently available model (`gemini-3.5-flash-lite`; the larger
+  flash models were overloaded): close-up damage photos — damage detected 9/12, exact type 6/12; wide dashcam photos —
+  3/9 detected. The UI says so, never auto-rejects, and the citizen chooses. Re-measure with `node scripts/eval_vision_crops.mjs`.
+- Voice input uses the browser's speech service (Chrome/Edge); camera, GPS and voice need HTTPS or localhost.
+- Map tiles and reverse geocoding need internet; coordinates go to OpenStreetMap only when "Detect location" is clicked.
+- Updates sync by polling (complaint page every 10 s), not push.
+- **RAG quality (measured 2026-11-29, `npm run kb:eval`, 10 manually verified questions):** correct document + page at rank 1
+  in 7/10, within top 4 in 8/10 (MRR 0.75); 18/18 passages on an expected page contained the expected topic. 1 of 3 off-topic
+  questions ("PWD engineer salary") still returned passages. Only 590 of 1,785 chunks are embedded so far (Gemini free-tier
+  embedding quota), and several eval queries fell back to keyword search for the same reason; the Hindi query failed in
+  keyword mode. Re-run `npm run kb:ingest` then `npm run kb:eval` when quota allows.
+- Claude Haiku (`claude-haiku-5-5`) is wired as the secondary provider and tested with stubs, but a real API call needs
+  `ANTHROPIC_API_KEY` in `backend/.env`; `npm run claude:check --prefix backend` reports the exact blocker.
+- No OCR: image-only PDF pages are skipped and reported (e.g. 68 of 176 pages of the Karnataka PWD notes are images or
+  legacy-font Kannada). There is no image-similarity search.
+- The rg folder contains no rule-engine or department-mapping files; the rules are the app's own (categories, SLA table)
+  plus `road_rules.json`, all demo configuration. No document source URLs are recorded because the PDFs don't state them.
+- Escalation is shown (overdue / at-risk SLA states, attention reasons) and an automatic sweep runs every 10 minutes by
+  default (admin-editable). It is labelled **Demo escalation policy — not an official government SLA** in the admin settings,
+  complaint timeline, AI analysis and notifications; SLA-window and threshold changes are audit-logged with before/after values.

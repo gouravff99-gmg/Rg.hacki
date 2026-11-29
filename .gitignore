@@ -1,5 +1,10 @@
 node_modules/
 backend/data/
 data/
+# The project-level data folder (demo dataset + processed geography) is committed; raw downloads are large originals.
+!/data/
+/data/geo/raw/
 frontend/dist/
 .env
+__pycache__/
+*.pyc

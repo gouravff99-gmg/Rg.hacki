@@ -1,0 +1,95 @@
+{
+  "processed_by": "backend/scripts/geo/process_karnataka.py",
+  "sources": [
+    {
+      "name": "KSRSAC / KGIS district boundaries (KML)",
+      "url": "https://kgis.ksrsac.in/kgisdocuments/PDF_KML_SHP/District/KML/District.zip",
+      "portal": "https://sujala3lri.karnataka.gov.in/",
+      "retrieved": "2026-11-29T00:38:00Z",
+      "file": "data/geo/raw/ksrsac_District_KML.zip",
+      "licence": "Not stated on the download page; check the portal terms before redistribution."
+    },
+    {
+      "name": "KSRSAC / KGIS taluk boundaries (KML)",
+      "url": "https://kgis.ksrsac.in/kgisdocuments/PDF_KML_SHP/Taluk/KML/Taluk.zip",
+      "portal": "https://sujala3lri.karnataka.gov.in/",
+      "retrieved": "2026-11-29T00:38:00Z",
+      "file": "data/geo/raw/ksrsac_Taluk_KML.zip",
+      "licence": "Not stated on the download page; check the portal terms before redistribution."
+    },
+    {
+      "name": "Survey of India village boundary database - Karnataka (shapefile)",
+      "url": "https://surveyofindia.gov.in/documents/KARNATAKA.zip",
+      "portal": "https://surveyofindia.gov.in/pages/village-boundary-data-base-of-entire-india",
+      "retrieved": "2026-11-29T00:38:00Z",
+      "file": "data/geo/raw/soi_KARNATAKA.zip",
+      "licence": "Not stated on the download page (site Terms & Conditions apply)."
+    }
+  ],
+  "not_obtained": [
+    {
+      "name": "Local Government Directory (data.gov.in / lgdirectory.gov.in)",
+      "reason": "Downloads need an API key or a CAPTCHA form; not automated. LGD codes were taken from the KSRSAC attributes instead."
+    },
+    {
+      "name": "GeoSadak PMGSY open data",
+      "reason": "https://geosadak-pmgsy.nic.in/opendata did not respond (timeout) from this machine on 2026-11-29."
+    },
+    {
+      "name": "Karnataka PWD road layers",
+      "reason": "https://pwd.karnataka.gov.in/ did not respond (timeout); no road-network layer was imported."
+    },
+    {
+      "name": "Karnataka Economic Survey",
+      "reason": "Not used: it does not contain comparable district road-grievance performance data."
+    }
+  ],
+  "counts": {
+    "districts": 31,
+    "districts_derived_from_taluks": [
+      "Bengaluru South (Ramanagara)"
+    ],
+    "taluks": 239,
+    "soi_village_records": 31024,
+    "localities_with_centroid": 30958,
+    "soi_points_outside_ksrsac_taluks": 66
+  },
+  "validation": {
+    "taluk_centroid_outside_parent_district": [
+      "Gajendragad",
+      "Hosapete"
+    ],
+    "soi_district_attribute_vs_ksrsac_spatial_district_mismatches": 6,
+    "top_mismatches": [
+      {
+        "soi": "Ballari",
+        "ksrsac": "Vijayanagara",
+        "n": 2
+      },
+      {
+        "soi": "Udupi",
+        "ksrsac": "Dakshina Kannada",
+        "n": 1
+      },
+      {
+        "soi": "Chikkaballapura",
+        "ksrsac": "Bengaluru Rural",
+        "n": 1
+      },
+      {
+        "soi": "Hassan",
+        "ksrsac": "Mandya",
+        "n": 1
+      },
+      {
+        "soi": "Bengaluru South (Ramanagara)",
+        "ksrsac": "Bengaluru Urban",
+        "n": 1
+      }
+    ],
+    "note": "District for each locality comes from the point-in-polygon join with current KSRSAC taluks; SoI attributes predate some boundary changes.",
+    "soi_dist_code_note": "SoI \"Dist_LGD\" values (e.g. 555 Belagavi) differ from KSRSAC LGD_DistrictCode (527); they appear to be Census 2011 codes. KSRSAC values are used as district_code."
+  },
+  "coordinate_method": "Locality coordinates are area-weighted centroids of the largest SoI village polygon ring, inverse-projected from LCC (WGS84) to latitude/longitude. Representative points, not addresses.",
+  "simplification": "Douglas-Peucker, tolerance 0.004 deg (districts) and 0.006 deg (taluks) for web display; originals are unchanged."
+}

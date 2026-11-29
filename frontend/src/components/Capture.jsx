@@ -3,6 +3,7 @@ import { Camera, RotateCcw, Check, Mic, Square, X, SwitchCamera } from 'lucide-r
 import { Button, Modal } from './ui.jsx';
 import { useSpeech } from '../lib/device.js';
 
+import { t } from '../lib/i18n.jsx';
 /** Live camera capture → JPEG File flagged with civSource = 'camera'. Stops the camera on close. */
 export function CameraCapture({ open, onClose, onCapture }) {
   const video = useRef(null);
@@ -11,18 +12,18 @@ export function CameraCapture({ open, onClose, onCapture }) {
   const [shot, setShot] = useState(null); // { blob, url }
   const [facing, setFacing] = useState('environment');
 
-  const stopStream = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; };
+  const stopStream = () => { stream.current?.getTracks().forEach((track) => track.stop()); stream.current = null; };
   useEffect(() => {
     if (!open || shot) return undefined;
     let cancelled = false;
     setError('');
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setError('Camera access needs a secure connection (HTTPS or localhost) and a supported browser. Use “Drop photos” to upload a file instead.');
+      setError(t('Camera access needs a secure connection (HTTPS or localhost) and a supported browser. Use “Drop photos” to upload a file instead.'));
       return undefined;
     }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 } }, audio: false })
       .then((s) => {
-        if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; }
+        if (cancelled) { s.getTracks().forEach((track) => track.stop()); return; }
         stream.current = s;
         if (video.current) { video.current.srcObject = s; video.current.play().catch(() => {}); }
       })
@@ -52,13 +53,13 @@ export function CameraCapture({ open, onClose, onCapture }) {
   };
 
   return (
-    <Modal open={open} onClose={close} title="Capture live photo" description="Taken directly from your camera. The capture method is recorded; it is not proof of authenticity." wide
+    <Modal open={open} onClose={close} title={t('Capture live photo')} description={t('Taken directly from your camera. The capture method is recorded; it is not proof of authenticity.')} wide
       footer={shot
-        ? <><Button icon={RotateCcw} onClick={() => setShot(null)}>Retake</Button><Button variant="primary" icon={Check} onClick={use} data-autofocus>Use this photo</Button></>
-        : <><Button onClick={close}>Cancel</Button><Button icon={SwitchCamera} onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))} disabled={!!error}>Switch camera</Button><Button variant="primary" icon={Camera} onClick={capture} disabled={!!error} data-autofocus>Capture</Button></>}>
+        ? <><Button icon={RotateCcw} onClick={() => setShot(null)}>{t('Retake')}</Button><Button variant="primary" icon={Check} onClick={use} data-autofocus>{t('Use this photo')}</Button></>
+        : <><Button onClick={close}>{t('Cancel')}</Button><Button icon={SwitchCamera} onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))} disabled={!!error}>{t('Switch camera')}</Button><Button variant="primary" icon={Camera} onClick={capture} disabled={!!error} data-autofocus>{t('Capture')}</Button></>}>
       {error ? <div className="notice">{error}</div> : (
         <div className="camera-frame">
-          {shot ? <img src={shot.url} alt="Captured preview" /> : <video ref={video} playsInline muted aria-label="Camera preview" />}
+          {shot ? <img src={shot.url} alt={t('Captured preview')} /> : <video ref={video} playsInline muted aria-label={t('Camera preview')} />}
         </div>
       )}
     </Modal>
@@ -68,7 +69,7 @@ export function CameraCapture({ open, onClose, onCapture }) {
 /** Microphone button + live transcript. Appends recognized text via onText; never submits anything. */
 export function VoiceInput({ lang, langLabel, onText, onDiscard }) {
   const s = useSpeech({ lang, onFinal: onText });
-  if (!s.supported) return <span className="small muted">Voice input isn’t available in this browser (try Chrome or Edge).</span>;
+  if (!s.supported) return <span className="small muted">{t('Voice input isn’t available in this browser (try Chrome or Edge).')}</span>;
   return (
     <div className="voice">
       {!s.listening ? (
@@ -76,8 +77,8 @@ export function VoiceInput({ lang, langLabel, onText, onDiscard }) {
       ) : (
         <>
           <span className="rec-dot" aria-hidden /> <span className="small" role="status">Listening in {langLabel}…</span>
-          <Button size="sm" icon={Square} onClick={s.stop}>Stop</Button>
-          <Button size="sm" variant="ghost" icon={X} onClick={() => onDiscard(s.cancel())}>Cancel</Button>
+          <Button size="sm" icon={Square} onClick={s.stop}>{t('Stop')}</Button>
+          <Button size="sm" variant="ghost" icon={X} onClick={() => onDiscard(s.cancel())}>{t('Cancel')}</Button>
         </>
       )}
       {s.interim && <span className="small muted interim">“{s.interim}”</span>}

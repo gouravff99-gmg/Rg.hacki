@@ -10,10 +10,15 @@
   "scripts": {
     "dev": "node --watch-path=src src/index.js",
     "start": "node src/index.js",
-    "test": "node --test test/api.test.js"
+    "test": "node --test test/api.test.js test/hybrid.test.js test/workflow.test.js test/karnataka.test.js",
+    "kb:ingest": "node scripts/rag/ingest.mjs",
+    "kb:eval": "node scripts/rag/eval_rag.mjs",
+    "gemini:check": "node scripts/check_ai.mjs gemini",
+    "claude:check": "node scripts/check_ai.mjs claude"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@google/genai": "^3.6.1",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "express": "^5.3.0",

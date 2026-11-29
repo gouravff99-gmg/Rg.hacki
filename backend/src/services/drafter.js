@@ -14,7 +14,7 @@ const KEYWORDS = {
   'public-infrastructure': ['bench', 'park', 'railing', 'bus stop', 'bus shelter', 'signboard', 'wall', 'bridge', 'ಉದ್ಯಾನ', 'ಸೇತುವೆ', 'पार्क', 'पुल'],
 };
 // Words that explicitly describe a risk to people. Only these raise the suggested priority, and the reason is shown.
-const SAFETY_WORDS = ['accident', 'injured', 'injury', 'child', 'children', 'school', 'live wire', 'electrocut', 'open manhole', 'collapsed', 'fire', 'ಅಪಘಾತ', 'ಮಕ್ಕಳು', 'दुर्घटना', 'बच्चे'];
+export const SAFETY_WORDS = ['accident', 'injured', 'injury', 'child', 'children', 'school', 'live wire', 'electrocut', 'open manhole', 'collapsed', 'fire', 'ಅಪಘಾತ', 'ಮಕ್ಕಳು', 'दुर्घटना', 'बच्चे'];
 const TIME_HINT = /(since|for|from)\s+\w+|\d+\s*(day|days|week|weeks|month|months|hour|hours)|yesterday|today|ದಿನ|ವಾರ|दिन|हफ्ते/i;
 const RANK = { low: 1, medium: 2, high: 3, critical: 4 };
 

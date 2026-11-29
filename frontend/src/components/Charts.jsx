@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { STATUS } from '../lib/format.js';
 
+import { t } from '../lib/i18n.jsx';
 /** Single-series horizontal bars (magnitude by category/department). */
 export function BarList({ rows, label = 'Complaints', color = 'var(--viz-1)' }) {
   const max = Math.max(1, ...rows.map((r) => r.n));
   const [tip, setTip] = useState(null);
-  if (!rows.length) return <p className="muted small">No data yet.</p>;
+  if (!rows.length) return <p className="muted small">{t('No data yet.')}</p>;
   return (
     <div className="bars" style={{ position: 'relative' }} onMouseLeave={() => setTip(null)}>
       {rows.map((r, i) => (
@@ -25,7 +26,7 @@ const STATUS_COLORS = { submitted: '#8a8c93', under_review: '#2a6fc4', assigned:
 export function StatusStack({ rows }) {
   const total = rows.reduce((s, r) => s + r.n, 0);
   const ordered = Object.keys(STATUS).map((k) => ({ key: k, n: rows.find((r) => r.key === k)?.n || 0 })).filter((r) => r.n);
-  if (!total) return <p className="muted small">No complaints yet.</p>;
+  if (!total) return <p className="muted small">{t('No complaints yet.')}</p>;
   return (
     <div>
       <div className="stackbar" role="img" aria-label={ordered.map((r) => `${STATUS[r.key]} ${r.n}`).join(', ')}>
@@ -47,7 +48,7 @@ export function TrendChart({ data }) {
   const x = (i) => P.l + (i / (data.length - 1)) * (W - P.l - P.r);
   const y = (v) => H - P.b - (v / max) * (H - P.t - P.b);
   const path = (k) => data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d[k]).toFixed(1)}`).join('');
-  const ticks = useMemo(() => { const s = Math.ceil(max / 4); return [0, s, s * 2, s * 3, s * 4].filter((t) => t <= max + s / 2); }, [max]);
+  const ticks = useMemo(() => { const s = Math.ceil(max / 4); return [0, s, s * 2, s * 3, s * 4].filter((v) => v <= max + s / 2); }, [max]);
   const onMove = (e) => {
     const r = ref.current.getBoundingClientRect();
     const rel = ((e.clientX - r.left) / r.width) * W;
@@ -57,8 +58,8 @@ export function TrendChart({ data }) {
   const series = [{ k: 'created', label: 'Submitted', c: 'var(--viz-1)' }, { k: 'resolved', label: 'Resolved', c: 'var(--viz-2)' }];
   return (
     <div style={{ position: 'relative' }}>
-      <svg ref={ref} className="trend" viewBox={`0 0 ${W} ${H}`} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label="Complaints submitted and resolved per day, last 30 days">
-        {ticks.map((t) => <g key={t}><line className="grid-line" x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} /><text x={P.l - 8} y={y(t) + 4} textAnchor="end">{t}</text></g>)}
+      <svg ref={ref} className="trend" viewBox={`0 0 ${W} ${H}`} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label={t('Complaints submitted and resolved per day, last 30 days')}>
+        {ticks.map((v) => <g key={v}><line className="grid-line" x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} /><text x={P.l - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
         {[0, 7, 14, 21, 29].map((i) => <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === 29 ? 'end' : 'middle'}>{fmt(data[i].day)}</text>)}
         {series.map((s) => <path key={s.k} className="line" d={path(s.k)} stroke={s.c} style={{ '--len': 2000 }} vectorEffect="non-scaling-stroke" />)}
         {hover !== null && <>
@@ -73,8 +74,8 @@ export function TrendChart({ data }) {
       )}
       <div className="chart-legend">{series.map((s) => <span key={s.k}><i style={{ background: s.c }} />{s.label}</span>)}</div>
       <details className="data-table">
-        <summary>View as table</summary>
-        <table><thead><tr><th>Day</th><th>Submitted</th><th>Resolved</th></tr></thead>
+        <summary>{t('View as table')}</summary>
+        <table><thead><tr><th>{t('Day')}</th><th>{t('Submitted')}</th><th>{t('Resolved')}</th></tr></thead>
           <tbody>{data.filter((d) => d.created || d.resolved).map((d) => <tr key={d.day}><td>{fmt(d.day)}</td><td>{d.created}</td><td>{d.resolved}</td></tr>)}</tbody></table>
       </details>
     </div>
