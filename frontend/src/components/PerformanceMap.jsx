@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { t } from '../lib/i18n.jsx';
 import { bandStyle, BAND_STYLE, NO_DATA } from '../lib/performance.js';
+import { installBaseTileLayer } from '../lib/mapTiles.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const tip = (d) => `<b>${esc(d.district_name)}</b>, ${esc(d.state)}<br>${d.rank ? `#${d.rank} · ${d.score}` : t('Insufficient data')}`;
+const tip = (d) => `<b>${esc(d.district_name)}</b>, ${esc(d.state)}<br>${d.rank ? `#${d.rank} A� ${d.score}` : t('Insufficient data')}`;
 
 /**
  * District performance map: Karnataka districts as official boundaries coloured by band, other districts as points.
@@ -13,13 +14,13 @@ const tip = (d) => `<b>${esc(d.district_name)}</b>, ${esc(d.state)}<br>${d.rank 
  */
 export function PerformanceMap({ districts, geo, selected, onSelect, height = 440 }) {
   const el = useRef(null), map = useRef(null), layer = useRef(null), shapes = useRef(new Map()), select = useRef(onSelect);
+  const [tileCfg, setTileCfg] = useState(null);
   select.current = onSelect;
 
   useEffect(() => {
     map.current = L.map(el.current, { zoomControl: true, scrollWheelZoom: false, attributionControl: true }).setView([15.3, 76.3], 6);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · boundaries: KSRSAC', maxZoom: 18, subdomains: 'abc',
-    }).addTo(map.current);
+    const { cfg } = installBaseTileLayer(map.current);
+    setTileCfg(cfg);
     layer.current = L.layerGroup().addTo(map.current);
     return () => { map.current.remove(); map.current = null; };
   }, []);
@@ -66,7 +67,15 @@ export function PerformanceMap({ districts, geo, selected, onSelect, height = 44
 
   return (
     <div className="perf-map">
-      <div ref={el} style={{ height }} role="region" aria-label={t('District performance map')} />
+      <div style={{ position: 'relative' }}>
+        <div ref={el} style={{ height }} role="region" aria-label={t('District performance map')} />
+        {tileCfg?.missingKey && (
+          <div className="map-tile-notice" role="status">
+            <strong>Map tiles unavailable</strong>
+            <span>{tileCfg.message}</span>
+          </div>
+        )}
+      </div>
       <ul className="perf-legend" aria-label={t('Legend')}>
         {[...Object.values(BAND_STYLE), NO_DATA].map((b) => <li key={b.label}><i style={{ background: b.color }} aria-hidden />{t(b.label)}</li>)}
       </ul>

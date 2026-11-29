@@ -9,6 +9,7 @@ import { api } from '../lib/api.js';
 import { useDebounced, useApi } from '../lib/hooks.js';
 import { t, locale } from '../lib/i18n.jsx';
 import { HeatLayer, HEAT_LEVELS } from '../lib/heatLayer.js';
+import { installBaseTileLayer } from '../lib/mapTiles.js';
 import { Button, Skeleton } from '../components/ui.jsx';
 import './heatmap.css';
 
@@ -74,6 +75,7 @@ function DensityHeatmap() {
   const [inView, setInView] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(() => window.innerWidth > 960); // mobile: sheet starts collapsed
   const [tour, setTour] = useState(null); // step index or null
+  const [tileCfg, setTileCfg] = useState(null);
   const el = useRef(null);
   const map = useRef(null);
   const layers = useRef({});
@@ -115,9 +117,8 @@ function DensityHeatmap() {
   // ---- map setup (once) ----
   useEffect(() => {
     const m = L.map(el.current, { zoomControl: true, scrollWheelZoom: true, minZoom: 6, maxZoom: 17, zoomSnap: 0.5, preferCanvas: true });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · boundaries: KSRSAC', maxZoom: 19, subdomains: 'abc',
-    }).addTo(m);
+    const { cfg } = installBaseTileLayer(m);
+    setTileCfg(cfg);
     m.fitBounds([[11.5, 74.0], [18.5, 78.6]]);
     layers.current.heat = new HeatLayer([], { opacity: 0.78 }).addTo(m);
     layers.current.spots = L.layerGroup().addTo(m);
@@ -290,11 +291,17 @@ function DensityHeatmap() {
           {data.status === 'loading' && <div className="map-overlay"><Skeleton h={18} w={160} /></div>}
           {data.status === 'error' && <div className="map-overlay notice">{data.error}</div>}
           {data.status === 'ok' && !filtered.length && <div className="map-overlay notice info">{t('No complaints match these filters.')} <Button size="sm" variant="ghost" onClick={reset}>{t('Reset filters')}</Button></div>}
+          {tileCfg?.missingKey && (
+            <div className="map-tile-notice" role="status">
+              <strong>Map tiles unavailable</strong>
+              <span>{tileCfg.message}</span>
+            </div>
+          )}
           <div className="map-legend">
             <b className="small"><Layers size={13} aria-hidden /> {t('Complaint concentration')}</b>
             <div className="legend-row">{HEAT_LEVELS.map(([k, c]) => <span key={k}><i style={{ background: c }} />{t(`${k[0].toUpperCase()}${k.slice(1)}`)}</span>)}</div>
-            <div className="small muted">{zoom < CLUSTER_ZOOM ? t('Circles: localities (1–4 low, 5–9 moderate, 10–19 high, 20+ critical). Zoom in for individual complaints.') : t('Dots: individual complaints, coloured by severity.')}</div>
-            <div className="small"><b>{inView}</b> {t('records in the current view')} · {filtered.length} {t('match the filters')}</div>
+            <div className="small muted">{zoom < CLUSTER_ZOOM ? t('Circles: localities (1�?"4 low, 5�?"9 moderate, 10�?"19 high, 20+ critical). Zoom in for individual complaints.') : t('Dots: individual complaints, coloured by severity.')}</div>
+            <div className="small"><b>{inView}</b> {t('records in the current view')} A� {filtered.length} {t('match the filters')}</div>
           </div>
           {tour !== null && (
             <div className="tour-card" role="status" aria-live="polite">

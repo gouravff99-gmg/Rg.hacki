@@ -1,23 +1,34 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { catColor } from '../lib/format.js';
+import { installBaseTileLayer } from '../lib/mapTiles.js';
 
-const TILE = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 export const HEAT_COLORS = { low: '#f2c230', moderate: '#ef8a1f', high: '#d7301f' };
+
+function MapTileNotice({ cfg }) {
+  if (!cfg?.missingKey) return null;
+  return (
+    <div className="map-tile-notice" role="status">
+      <strong>Map tiles unavailable</strong>
+      <span>{cfg.message}</span>
+    </div>
+  );
+}
 
 // No default city: the map starts at world view and moves only to real coordinates (GPS, a pin, or complaint data).
 function useLeaflet(ref) {
   const map = useRef(null);
+  const [tileCfg, setTileCfg] = useState(null);
   useEffect(() => {
     map.current = L.map(ref.current, { zoomControl: true, scrollWheelZoom: false, worldCopyJump: true }).fitWorld();
-    L.tileLayer(TILE, { attribution: ATTR, maxZoom: 19 }).addTo(map.current);
+    const { cfg } = installBaseTileLayer(map.current);
+    setTileCfg(cfg);
     map.current.on('focus', () => map.current.scrollWheelZoom.enable());
     map.current.on('blur', () => map.current.scrollWheelZoom.disable());
     return () => { map.current.remove(); map.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return map;
+  return { map, tileCfg };
 }
 
 const pinIcon = L.divIcon({ className: 'pin-icon', html: '<span></span>', iconSize: [26, 26], iconAnchor: [13, 26] });
@@ -50,16 +61,18 @@ function useGpsMarker(map, position, { simulated = false, follow = false, label 
  */
 export function LocationPicker({ value, onChange, gps }) {
   const el = useRef(null);
-  const map = useLeaflet(el);
+  const { map, tileCfg } = useLeaflet(el);
   const pin = useRef(null);
   const cb = useRef(onChange);
   cb.current = onChange;
   useGpsMarker(map, gps, { label: 'Your current GPS position' });
   useEffect(() => {
+    if (!map.current) return;
     map.current.on('click', (e) => cb.current({ lat: +e.latlng.lat.toFixed(6), lng: +e.latlng.lng.toFixed(6), source: 'manual' }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const m = map.current;
+    if (!m) return;
     if (!value) { pin.current?.remove(); pin.current = null; return; }
     if (!pin.current) {
       pin.current = L.marker([value.lat, value.lng], { icon: pinIcon, draggable: true, title: 'Complaint location (drag to adjust)' }).addTo(m);
@@ -67,7 +80,12 @@ export function LocationPicker({ value, onChange, gps }) {
     } else pin.current.setLatLng([value.lat, value.lng]);
     if (!m.getBounds().pad(-0.2).contains([value.lat, value.lng]) || m.getZoom() < 13) m.setView([value.lat, value.lng], Math.max(m.getZoom(), 17));
   }, [value?.lat, value?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={el} className="map" role="application" aria-label="Map: click or drag the orange pin to set the complaint location" />;
+  return (
+    <div className="map-shell">
+      <div ref={el} className="map" role="application" aria-label="Map: click or drag the orange pin to set the complaint location" />
+      <MapTileNotice cfg={tileCfg} />
+    </div>
+  );
 }
 
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -78,7 +96,7 @@ const esc = (s = '') => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '
  */
 export function ComplaintMap({ items = [], community = [], selected, onSelect, tall, single, mode = 'markers', cells = [], onCell, live, height, districtLayer = [] }) {
   const el = useRef(null);
-  const map = useLeaflet(el);
+  const { map, tileCfg } = useLeaflet(el);
   const layer = useRef(null);
   const markers = useRef(new Map());
   const cb = useRef({ onSelect, onCell });
@@ -87,6 +105,7 @@ export function ComplaintMap({ items = [], community = [], selected, onSelect, t
 
   useEffect(() => {
     const m = map.current;
+    if (!m) return;
     layer.current?.remove();
     markers.current.clear();
     layer.current = L.layerGroup().addTo(m);
@@ -94,14 +113,14 @@ export function ComplaintMap({ items = [], community = [], selected, onSelect, t
     if (mode === 'heat') {
       for (const c of cells) {
         const r = L.rectangle([[c.south, c.west], [c.north, c.east]], { color: HEAT_COLORS[c.level], weight: 1, fillColor: HEAT_COLORS[c.level], fillOpacity: c.level === 'high' ? 0.6 : c.level === 'moderate' ? 0.5 : 0.4 })
-          .bindTooltip(`${c.n} complaint${c.n > 1 ? 's' : ''} · ${c.level} concentration`);
+          .bindTooltip(`${c.n} complaint${c.n > 1 ? 's' : ''} A� ${c.level} concentration`);
         r.on('click', () => cb.current.onCell?.(c));
         r.addTo(layer.current);
         bounds.push([c.south, c.west], [c.north, c.east]);
       }
       for (const d of districtLayer) {
         L.circleMarker([d.lat, d.lng], { radius: 10 + Math.min(20, Math.sqrt(d.total) * 4), color: '#17181b', weight: 2, fillColor: '#fff', fillOpacity: 0.85, dashArray: '4 3' })
-          .bindPopup(`<b>${esc(d.name)}</b><div style="margin-top:4px">${d.total} complaint${d.total > 1 ? 's' : ''} · ${d.resolved} resolved · ${d.pending} pending · ${d.overdue} overdue</div><div>SLA met: ${d.sla_met_pct === null ? 'no resolved complaints yet' : `${d.sla_met_pct}% of resolved`}</div>`)
+          .bindPopup(`<b>${esc(d.name)}</b><div style="margin-top:4px">${d.total} complaint${d.total > 1 ? 's' : ''} A� ${d.resolved} resolved A� ${d.pending} pending A� ${d.overdue} overdue</div><div>SLA met: ${d.sla_met_pct === null ? 'no resolved complaints yet' : `${d.sla_met_pct}% of resolved`}</div>`)
           .bindTooltip(`${esc(d.name)}: ${d.total}`, { permanent: true, direction: 'center', className: 'district-label' })
           .addTo(layer.current);
         bounds.push([d.lat, d.lng]);
@@ -113,7 +132,7 @@ export function ComplaintMap({ items = [], community = [], selected, onSelect, t
         const mk = L.circleMarker([c.lat, c.lng], hollow
           ? { radius: 7, color, weight: 3, fillColor: '#fff', fillOpacity: 0.9 }
           : { radius: 8, color: '#fff', weight: 2, fillColor: color, fillOpacity: 0.95 })
-          .bindPopup(single ? `<b>${esc(c.title)}</b>` : `<div style="min-width:180px"><div style="font-family:var(--font-mono);font-size:11.5px;color:#75777e">${esc(c.code)}${hollow ? ' · community report' : ''}</div><b>${esc(c.title)}</b><div style="color:#75777e;margin-top:2px">${esc(c.category_name)} · ${esc(c.status.replace('_', ' '))}${c.confirmations ? ` · ${c.confirmations} still broken` : ''}</div>${hollow ? '' : `<a href="/app/complaints/${esc(c.code)}" style="display:inline-block;margin-top:6px;font-weight:600;color:#ad3610">Open complaint →</a>`}</div>`);
+          .bindPopup(single ? `<b>${esc(c.title)}</b>` : `<div style="min-width:180px"><div style="font-family:var(--font-mono);font-size:11.5px;color:#75777e">${esc(c.code)}${hollow ? ' A� community report' : ''}</div><b>${esc(c.title)}</b><div style="color:#75777e;margin-top:2px">${esc(c.category_name)} A� ${esc(c.status.replace('_', ' '))}${c.confirmations ? ` A� ${c.confirmations} still broken` : ''}</div>${hollow ? '' : `<a href="/app/complaints/${esc(c.code)}" style="display:inline-block;margin-top:6px;font-weight:600;color:#ad3610">Open complaint �+'</a>`}</div>`);
         mk.on('click', () => cb.current.onSelect?.(c.code));
         mk.addTo(layer.current);
         markers.current.set(c.code, mk);
@@ -128,10 +147,15 @@ export function ComplaintMap({ items = [], community = [], selected, onSelect, t
 
   useEffect(() => {
     const mk = selected && markers.current.get(selected);
-    if (mk) { map.current.setView(mk.getLatLng(), Math.max(map.current.getZoom(), 15), { animate: true }); mk.openPopup(); }
+    if (mk && map.current) { map.current.setView(mk.getLatLng(), Math.max(map.current.getZoom(), 15), { animate: true }); mk.openPopup(); }
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={el} className={`map${tall ? ' tall' : ''}`} style={height ? { height } : single ? { height: 220 } : undefined} aria-label="Map of complaint locations" />;
+  return (
+    <div className="map-shell">
+      <div ref={el} className={`map${tall ? ' tall' : ''}`} style={height ? { height } : single ? { height: 220 } : undefined} aria-label="Map of complaint locations" />
+      <MapTileNotice cfg={tileCfg} />
+    </div>
+  );
 }
 
 /** Map zoom → heat grid cell size in metres (finer when zoomed in). */

@@ -8,3 +8,17 @@ frontend/dist/
 .env
 __pycache__/
 *.pyc
+
+# Local/runtime data
+/data/*.db
+/data/*.db-*
+/data/backups/
+/data/uploads/
+/data/kb/
+/data/.jwt-secret
+
+# Frontend env files
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
