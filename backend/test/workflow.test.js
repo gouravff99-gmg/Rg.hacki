@@ -10,11 +10,12 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'civitrace-workflow-'));
 process.env.DATA_DIR = dir;
 process.env.JWT_SECRET = 'test-secret';
+process.env.FORENSICS = 'off'; // image authenticity has its own test file
 process.env.DATASET_DIR = path.join(dir, 'no-dataset');
 process.env.RG_FOLDER = path.join(dir, 'no-rg-folder');
 process.env.GEMINI_API_KEY = '';
 process.env.GEMINI_MODEL = '';
-delete process.env.ANTHROPIC_API_KEY;
+process.env.ANTHROPIC_API_KEY = ''; // never call the real API from tests (an empty value also stops .env from supplying one)
 
 let server, base, m;
 before(async () => {

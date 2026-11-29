@@ -85,6 +85,7 @@ export function useSpeech({ lang, onFinal }) {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState('');
   const rec = useRef(null);
   const finals = useRef([]);
   const cb = useRef(onFinal);
@@ -100,7 +101,7 @@ export function useSpeech({ lang, onFinal }) {
   }, []);
   const start = useCallback(() => {
     if (!speechSupported()) { setError('Voice input is not supported in this browser. Try Chrome or Edge, or type your complaint.'); return; }
-    setError(''); setInterim(''); finals.current = [];
+    setError(''); setErrorCode(''); setInterim(''); finals.current = [];
     const r = new Recognition();
     r.lang = lang; r.continuous = true; r.interimResults = true;
     r.onresult = (e) => {
@@ -111,7 +112,7 @@ export function useSpeech({ lang, onFinal }) {
       }
       setInterim(tmp);
     };
-    r.onerror = (e) => setError({
+    r.onerror = (e) => { setErrorCode(e.error); setError({
       'not-allowed': 'Microphone permission was denied. Allow it in your browser settings, or type your complaint.',
       'service-not-allowed': 'Speech recognition is blocked in this browser.',
       'no-speech': 'No speech was detected. Try again closer to the microphone.',
@@ -119,12 +120,62 @@ export function useSpeech({ lang, onFinal }) {
       network: 'Speech recognition needs an internet connection in this browser.',
       'language-not-supported': 'This language is not supported for voice input in this browser.',
       aborted: '',
-    }[e.error] ?? `Voice input error: ${e.error}`);
+    }[e.error] ?? `Voice input error: ${e.error}`); };
     r.onend = () => { setListening(false); setInterim(''); };
     rec.current = r;
     r.start();
     setListening(true);
   }, [lang]);
   useEffect(() => () => rec.current?.abort(), []);
-  return { listening, interim, error, start, stop, cancel, supported: speechSupported() };
+  return { listening, interim, error, errorCode, start, stop, cancel, supported: speechSupported() };
+}
+
+/** Brave exposes webkitSpeechRecognition but has no speech service behind it (recognition fails with "network"). */
+export const isBrave = () => typeof navigator !== 'undefined' && !!navigator.brave;
+export const recordingSupported = () => typeof window !== 'undefined' && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
+/** First audio format this browser can record (webm/opus in Chrome/Brave/Firefox, mp4 in Safari). */
+export function recordingMime() {
+  if (typeof MediaRecorder === 'undefined') return null;
+  return ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+}
+/** Readable message for getUserMedia / MediaRecorder errors. */
+export function micError(e) {
+  if (!window.isSecureContext) return 'The microphone needs a secure connection (HTTPS or localhost).';
+  return ({
+    NotAllowedError: isBrave() ? 'Microphone permission was denied. In Brave, click the lock icon in the address bar → Site settings → Microphone → Allow, then try again.' : 'Microphone permission was denied. Allow it in your browser’s site settings, then try again.',
+    SecurityError: 'Microphone access is blocked on this page.',
+    NotFoundError: 'No microphone was found.',
+    NotReadableError: 'The microphone is in use by another app.',
+    AbortError: 'Recording was interrupted.',
+  })[e?.name] || `Could not start recording (${e?.message || e}).`;
+}
+
+/** Records up to maxSeconds of audio; onDone(blob) receives the recording. */
+export function useRecorder({ maxSeconds = 60, onDone }) {
+  const [state, setState] = useState('idle'); // idle | recording
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState('');
+  const rec = useRef(null), stream = useRef(null), timer = useRef(null), chunks = useRef([]);
+  const cb = useRef(onDone); cb.current = onDone;
+  const cleanup = () => { clearInterval(timer.current); stream.current?.getTracks().forEach((track) => track.stop()); stream.current = null; };
+  const start = useCallback(async () => {
+    setError(''); setSeconds(0); chunks.current = [];
+    if (!recordingSupported()) { setError(window.isSecureContext ? 'Audio recording is not supported in this browser.' : 'The microphone needs a secure connection (HTTPS or localhost).'); return; }
+    try {
+      stream.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const mime = recordingMime();
+      const r = new MediaRecorder(stream.current, mime ? { mimeType: mime } : undefined);
+      r.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data); };
+      r.onstop = () => { cleanup(); setState('idle'); const blob = new Blob(chunks.current, { type: r.mimeType || mime || 'audio/webm' }); if (blob.size > 1000) cb.current(blob); else setError('The recording was empty. Try again.'); };
+      r.onerror = (e) => { setError(micError(e.error)); cleanup(); setState('idle'); };
+      r.start(500);
+      rec.current = r; setState('recording');
+      const started = Date.now();
+      timer.current = setInterval(() => { const s = Math.floor((Date.now() - started) / 1000); setSeconds(s); if (s >= maxSeconds) r.stop(); }, 250);
+    } catch (e) { cleanup(); setState('idle'); setError(micError(e)); }
+  }, [maxSeconds]);
+  const stop = useCallback(() => { if (rec.current?.state === 'recording') rec.current.stop(); }, []);
+  const cancel = useCallback(() => { if (rec.current) { rec.current.onstop = () => { cleanup(); setState('idle'); }; if (rec.current.state === 'recording') rec.current.stop(); } }, []);
+  useEffect(() => () => { cleanup(); }, []);
+  return { state, seconds, error, setError, start, stop, cancel, supported: recordingSupported() };
 }

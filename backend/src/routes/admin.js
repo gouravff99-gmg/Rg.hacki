@@ -5,9 +5,10 @@ import { requireAuth, requireRole } from '../auth.js';
 import { bad, str, int, oneOf, notFound } from '../errors.js';
 import { password, EMAIL } from './auth.js';
 import * as svc from '../services/complaints.js';
-import { rankDistricts, METHODOLOGY, MIN_COMPLAINTS, WEIGHTS } from '../services/ranking.js';
+import { buildRanking, sourceRows, departmentRanking, districtHistory, publicSource, setPublicSource, liveVerified } from '../services/districtRanking.js';
 import { audit, auditLog } from '../services/audit.js';
-import { demoPoints, demoRecord, demoRankingRows, demoMetadata, geoFile, geoManifest } from '../services/demo.js';
+import * as forensics from '../services/forensics.js';
+import { demoPoints, demoRecord, demoMetadata, geoFile, geoManifest } from '../services/demo.js';
 import { LANGUAGES } from '../services/languages.js';
 import { aiEngine } from '../services/ai.js';
 import { geminiEnabled, checkGemini } from '../services/gemini.js';
@@ -18,9 +19,12 @@ import multer from 'multer';
 import * as kb from '../services/knowledge.js';
 import { providerHealth } from '../services/providers.js';
 import { claudeEnabled, claudeModel } from '../services/ai.js';
+import { claudeBlock, claudeVisionEnabled } from '../services/claude.js';
 import { embeddingModel, embeddingDim, embeddingsEnabled } from '../services/gemini.js';
 import { ROAD_TYPES, RULES } from '../services/rules.js';
 import { getEscalationConfig, saveEscalationConfig } from '../services/escalation.js';
+import * as aiConfig from '../services/aiConfig.js';
+import { regenerateDemo, DEMO_CATEGORIES } from '../services/districtDemo.js';
 
 const pdfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
 const KB_ROAD_TYPES = ['all', 'national_highway', 'state_road', 'municipal_road', 'rural_road'];
@@ -89,7 +93,7 @@ r.get('/admin/ai-status', requireRole('admin'), async (req, res) => {
   res.json({
     engine: aiEngine(),
     primary: { name: 'Gemini', model: process.env.GEMINI_MODEL || 'auto (newest flash)', ...providerHealth('gemini', geminiEnabled()), live_check: gemini },
-    secondary: { name: 'Claude', model: claudeModel(), ...providerHealth('claude', claudeEnabled()), image_analysis: false },
+    secondary: { name: 'Claude', model: claudeModel(), ...providerHealth('claude', claudeEnabled()), image_analysis: claudeVisionEnabled(), paused: claudeBlock() },
     final_fallback: { name: 'Rule Engine + local drafter', status: 'always_available' },
     embeddings: { model: embeddingModel(), dim: embeddingDim(), configured: embeddingsEnabled() },
     knowledge_base: kb.kbStats(),
@@ -111,8 +115,39 @@ admin.use(requireRole('admin'));
 admin.use((req, res, next) => { if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) { buildCivicIndex(); audit(req, `admin:${req.method} ${req.path}`); } }); next(); });
 admin.get('/audit', (req, res) => res.json(auditLog({ limit: Math.min(Number(req.query.limit) || 200, 1000), action: req.query.action ? String(req.query.action).slice(0, 40) : undefined })));
 
+// ---- AI provider configuration (admin only; keys are never returned, only masked) ----
+const testHits = new Map();
+const testLimit = (key) => { const t = Date.now(), w = (testHits.get(key) || []).filter((x) => t - x < 60e3); w.push(t); testHits.set(key, w); return w.length <= 10; };
+admin.get('/ai-config', (_req, res) => res.json({ providers: aiConfig.getConfig() }));
+admin.put('/ai-config/:provider', (req, res) => {
+  const r = aiConfig.saveConfig(req.params.provider, { api_key: req.body.api_key, model: req.body.model }, req.user.id);
+  if (!r.ok) throw bad(r.error, { field: r.field });
+  // The knowledge base picks up a new Gemini key at once: documents waiting for embeddings are queued again.
+  const kbRequeued = req.params.provider === 'gemini' && r.changed.includes('api_key') ? kb.retryAllFailed() : 0;
+  audit(req, 'ai_config.update', req.params.provider, { changed: r.changed, key: r.key_masked });
+  res.json({ ...r, kb_requeued: kbRequeued, providers: aiConfig.getConfig() });
+});
+admin.post('/ai-config/:provider/test', async (req, res) => {
+  if (!aiConfig.PROVIDERS[req.params.provider]) throw bad('Unknown provider', { field: 'provider' });
+  if (!testLimit(`ai:${req.params.provider}`)) return res.status(429).json({ error: 'Too many connection tests. Wait a minute.' });
+  const r = await aiConfig.testConnection(req.params.provider, req.user.id);
+  audit(req, 'ai_config.test', req.params.provider, { state: r.state, model: r.model });
+  res.json(r);
+});
+
 // ---- Road-sector knowledge base (RAG) ----
-admin.get('/kb/documents', (_req, res) => res.json({ documents: kb.listDocuments(), stats: kb.kbStats(), rg_folder_found: !!kb.rgFolder() }));
+admin.get('/kb/health', (_req, res) => res.json(kb.lastHealth()));
+admin.post('/kb/health', async (req, res) => {
+  if (!testLimit('kb-health')) return res.status(429).json({ error: 'Too many health checks. Wait a minute.' });
+  const r = await kb.healthCheck({ testProvider: async () => {
+    const t = await aiConfig.testConnection('gemini', req.user.id);
+    return { status: t.state === 'connected' ? 'connected' : t.state === 'configuration_missing' ? 'not_configured' : 'failed', detail: `${t.name} · ${t.model || '—'} · ${t.state.replace(/_/g, ' ')}${t.response_ms != null ? ` · ${t.response_ms} ms` : ''}`, error: t.state === 'connected' ? undefined : `${t.explanation} ${t.message || ''}`.trim(), ms: t.response_ms };
+  } });
+  res.json(r);
+});
+admin.post('/kb/retry-failed', (_req, res) => res.json({ queued: kb.retryAllFailed() }));
+
+admin.get('/kb/documents', (_req, res) => res.json({ documents: kb.listDocuments(), stats: kb.kbStats(), rg_folder_found: !!kb.rgFolder(), generated_at: new Date().toISOString() }));
 admin.get('/kb/documents/:id/chunks', (req, res) => {
   const out = kb.documentChunks(int(req.params.id, 'id'), { page: int(req.query.page, 'page', { optional: true }), limit: Math.min(int(req.query.limit, 'limit', { optional: true }) || 50, 200), offset: int(req.query.offset, 'offset', { optional: true }) || 0 });
   if (!out.document) throw notFound();
@@ -136,6 +171,19 @@ admin.post('/kb/import-rg', (_req, res) => {
   if (!dir) throw bad('The "rg folder" was not found on the Desktop. Set RG_FOLDER in backend/.env.');
   res.status(202).json({ folder: dir, results: kb.importFolder(dir) });
 });
+admin.post('/kb/documents/:id/retry-embeddings', (req, res) => {
+  if (!kb.retryEmbeddings(int(req.params.id, 'id'))) throw notFound();
+  res.status(202).json({ ok: true });
+});
+// Per-page extraction results; ?page=N returns that page's extracted text, ?failed=1 only unreadable pages.
+admin.get('/kb/documents/:id/pages', (req, res) => {
+  const id = int(req.params.id, 'id');
+  if (!kb.listDocuments().some((d) => d.id === id)) throw notFound();
+  const page = int(req.query.page, 'page', { optional: true });
+  const out = kb.documentPages(id, { page, failedOnly: req.query.failed === '1' });
+  if (page && !out) throw notFound('No such page');
+  res.json(out);
+});
 admin.post('/kb/documents/:id/reindex', (req, res) => {
   if (!kb.reindex(int(req.params.id, 'id'), { reembed: req.body?.reembed === true })) throw notFound();
   res.status(202).json({ ok: true });
@@ -147,6 +195,19 @@ admin.delete('/kb/documents/:id', (req, res) => {
 admin.get('/kb/search', async (req, res) => {
   res.json(await kb.retrieve({ text: str(req.query.q, { field: 'q', min: 3, max: 500 }), roadType: ROAD_TYPES.includes(req.query.road_type) ? req.query.road_type : 'unknown',
     topK: Math.min(int(req.query.k, 'k', { optional: true }) || 5, 10) }));
+});
+
+// ---- Image authenticity review ----
+admin.get('/image-reviews', (req, res) => res.json(forensics.reviewQueue(['pending', 'reviewed', 'all'].includes(req.query.status) ? req.query.status : 'pending')));
+admin.post('/image-reviews/:attachmentId', (req, res) => {
+  const ok = forensics.reviewAssessment(req.user, int(req.params.attachmentId, 'attachmentId'), oneOf(req.body.decision, ['genuine', 'suspicious'], 'decision'), str(req.body.note, { field: 'note', max: 500, optional: true }));
+  if (!ok) throw notFound();
+  res.json({ ok: true });
+});
+admin.post('/image-reviews/:attachmentId/reassess', async (req, res) => {
+  const r = await forensics.assessAttachment(int(req.params.attachmentId, 'attachmentId'));
+  if (!r) throw notFound();
+  res.json(r);
 });
 
 admin.get('/duplicates', (req, res) => res.json(svc.listDuplicateQueue(['pending', 'confirmed', 'dismissed'].includes(req.query.status) ? req.query.status : 'pending')));
@@ -243,17 +304,35 @@ admin.post('/districts', (req, res) => {
   res.status(201).json({ ok: true });
 });
 
-// District ranking. source=live (application records, default) or source=demo (the unified synthetic dataset).
+// District ranking (admin analytics). source=live (application records, default) or demo (the separate simulated dataset).
+// Filters: category, from, to (YYYY-MM-DD). Same service and formula as the public leaderboard.
 admin.get('/districts/ranking', (req, res) => {
-  const demo = req.query.source === 'demo' || req.query.synthetic === '1';
-  const rows = demo ? demoRankingRows() || []
-    : db.prepare(`SELECT c.district_id, dist.name AS district_name, c.status, c.created_at, c.resolved_at, c.due_at, c.reopened_count, (c.priority = 'critical') AS critical,
-        (SELECT COUNT(*) FROM complaint_confirmations cc WHERE cc.complaint_id = c.id) AS confirmations
-        FROM complaints c JOIN districts dist ON dist.id = c.district_id`).all();
-  const withoutDistrict = demo ? 0 : db.prepare("SELECT COUNT(*) AS n FROM complaints WHERE district_id IS NULL AND status != 'rejected'").get().n;
-  res.json({ synthetic: demo, source: demo ? 'demo_dataset' : 'live_application_records', dataset: demo ? demoMetadata() : null, generated_at: now(), min_complaints: MIN_COMPLAINTS, methodology: METHODOLOGY, weights: WEIGHTS,
-    without_district: withoutDistrict, districts: rankDistricts(rows),
+  const source = req.query.source === 'demo' || req.query.synthetic === '1' ? 'demo' : 'live';
+  const filters = { category: req.query.category ? String(req.query.category).slice(0, 80) : null, from: req.query.from, to: req.query.to };
+  const r = buildRanking(source, filters);
+  const withoutDistrict = source === 'demo' ? 0 : db.prepare("SELECT COUNT(*) AS n FROM complaints WHERE district_id IS NULL AND status != 'rejected'").get().n;
+  const categories = source === 'demo' ? DEMO_CATEGORIES.map(([c]) => c) : [...new Set(sourceRows().map((x) => x.category).filter(Boolean))].sort();
+  res.json({ ...r, source: source === 'demo' ? 'demo_dataset' : 'live_application_records', filters, categories,
+    departments: departmentRanking(source, filters), without_district: withoutDistrict,
+    public_source: publicSource(), live_verified: liveVerified(),
     external_data: { status: 'unavailable', note: 'Data unavailable: no verified official district-level road-maintenance performance dataset is integrated. Rankings use only the complaint records in this application.' } });
+});
+admin.get('/districts/history', (req, res) => {
+  const source = req.query.source === 'demo' ? 'demo' : 'live';
+  res.json({ district: String(req.query.district || ''), history: districtHistory(source, String(req.query.district || ''), { category: req.query.category || null }) });
+});
+// New random seed for the demo district dataset (still reproducible: the seed is stored).
+admin.post('/districts/demo/regenerate', (req, res) => {
+  const seed = regenerateDemo(req.user.id);
+  audit(req, 'ranking.demo_regenerate', null, { seed });
+  res.json({ ok: true, seed });
+});
+// Which source the public leaderboard shows. Live is refused until verified records exist.
+admin.post('/districts/public-source', (req, res) => {
+  const r = setPublicSource(String(req.body.source || ''), req.user.id);
+  if (!r.ok) throw bad(r.error, { field: 'source' });
+  audit(req, 'ranking.public_source', null, { source: r.source });
+  res.json(r);
 });
 
 admin.get('/users', (_req, res) => {

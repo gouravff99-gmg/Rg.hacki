@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -78,13 +79,15 @@ export function CountUp({ value }) {
   return <>{shown}</>;
 }
 
-export function Metric({ icon: Icon, label, value, unit, foot, tone, loading }) {
+/** A dashboard number; with `to`, the whole tile links to the matching filtered list. */
+export function Metric({ icon: Icon, label, value, unit, foot, tone, loading, to }) {
+  const Tag = to ? Link : 'div';
   return (
-    <div className={`card metric ${tone || ''}`}>
+    <Tag to={to} className={`card metric ${tone || ''}${to ? ' metric-link' : ''}`}>
       <div className="label">{Icon && <Icon aria-hidden />}{label}</div>
       {loading ? <Skeleton h={34} w="50%" style={{ marginTop: 10 }} /> : <div className="value"><CountUp value={value} />{unit && <small>{unit}</small>}</div>}
       {foot && <div className="m-foot">{foot}</div>}
-    </div>
+    </Tag>
   );
 }
 

@@ -15,6 +15,7 @@ import { AiAnalysis } from '../components/AiAnalysis.jsx';
 import { ComplaintMap } from '../components/MapView.jsx';
 
 import { t } from '../lib/i18n.jsx';
+import { CategoryIcon } from '../components/CategoryIcon.jsx';
 const ACTION = {
   under_review: { label: 'Mark under review', icon: Eye, variant: 'primary' },
   in_progress: { label: 'Start work', icon: Wrench, variant: 'primary' },
@@ -135,8 +136,34 @@ function Accountability({ c, onConfirmed }) {
   );
 }
 
-function Evidence({ items }) {
+const AUTH_LABEL = { ORIGINAL_LIKELY: 'Likely original', AI_GENERATED_SUSPECTED: 'AI-generated suspected', MANIPULATED_SUSPECTED: 'Manipulation suspected', INCONCLUSIVE: 'Inconclusive' };
+
+/** Image authenticity result for one photo (officials only). Probabilistic signals, never a verdict. */
+function Authenticity({ a }) {
+  if (!a) return null;
+  const r = a.result;
+  return (
+    <div className="auth-box stack-sm">
+      <div className="row wrap" style={{ gap: 6 }}>
+        <span className={`badge ${a.classification === 'ORIGINAL_LIKELY' ? 'badge-outline' : 'badge-warn'}`}><ShieldCheck size={12} aria-hidden /> {t(AUTH_LABEL[a.classification])}</span>
+        <span className="small muted">{t('confidence')} {Math.round(a.confidence * 100)}%</span>
+        {a.review_decision && <span className="badge badge-outline">{t('Admin decision')}: {t(a.review_decision === 'genuine' ? 'Genuine' : 'Suspicious')}</span>}
+        {a.review_required && !a.review_decision && <span className="small" style={{ color: 'var(--warn)' }}>{t('Needs administrator review')}</span>}
+      </div>
+      <ul className="small" style={{ margin: 0, paddingLeft: 16 }}>
+        {r.metadata_signals.map((x) => <li key={x.text} style={{ color: x.kind === 'alert' ? 'var(--critical)' : x.kind === 'warn' ? 'var(--warn)' : undefined }}>{x.text}</li>)}
+        {r.visual?.status === 'ok' && <li>{t('Visual check')}: {t('AI-generated')} {Math.round(r.visual.ai_generated_likelihood * 100)}%, {t('manipulated')} {Math.round(r.visual.manipulation_likelihood * 100)}%{r.visual.signals.length ? ` · ${r.visual.signals.join(', ')}` : ''}</li>}
+        {r.visual?.status !== 'ok' && <li className="muted">{t('Visual check')}: {r.visual?.reason || t('not available')}</li>}
+        <li className={r.model_score === null ? 'muted' : undefined}>{t('Detector model')}: {r.model_score !== null ? `${Math.round(r.model_score * 100)}% ${t('AI probability')}` : (r.model?.reason || t('not configured'))}</li>
+      </ul>
+      <details><summary className="small muted">{t('Limitations')}</summary><ul className="small muted" style={{ margin: 0, paddingLeft: 16 }}>{r.limitations.map((x) => <li key={x}>{x}</li>)}</ul></details>
+    </div>
+  );
+}
+
+function Evidence({ items, assessments = [] }) {
   const [open, setOpen] = useState(null);
+  const byId = Object.fromEntries(assessments.map((a) => [a.attachment_id, a]));
   if (!items.length) return <p className="small muted">{t('No files attached.')}</p>;
   return (
     <>
@@ -145,6 +172,7 @@ function Evidence({ items }) {
           <button key={a.id} className="thumb" onClick={() => setOpen(a)} aria-label={`View ${a.original_name}`}>
             <img src={`/api/attachments/${a.id}`} alt={a.original_name} loading="lazy" />
             <span className="src-tag">{srcLabel(a)}</span>
+            {byId[a.id] && byId[a.id].classification !== 'ORIGINAL_LIKELY' && !byId[a.id].review_decision && <span className="auth-flag" title={t(AUTH_LABEL[byId[a.id].classification])}><ShieldAlert size={12} aria-hidden /></span>}
             <span className="fname">{a.original_name}</span>
           </button>
         ) : (
@@ -155,6 +183,7 @@ function Evidence({ items }) {
       </div>
       <Modal open={!!open} onClose={() => setOpen(null)} title={open?.original_name} description={open && `${srcLabel(open)} by ${open.uploader_name} · ${dateTime(open.created_at)}`} wide>
         {open && <div className="lightbox"><img src={`/api/attachments/${open.id}`} alt={open.original_name} /></div>}
+        {open && <Authenticity a={byId[open.id]} />}
       </Modal>
     </>
   );
@@ -386,8 +415,8 @@ export default function ComplaintDetail() {
             <div className="card-head"><h3>{t('Description')}</h3></div>
             <div className="card-body stack">
               <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.description}</p>
-              <div className="stack-sm"><span className="label">{t('Citizen evidence')}</span><Evidence items={evidence} /></div>
-              {(resolution.length > 0 || c.status === 'resolved') && <div className="stack-sm"><span className="label">{t('Resolution evidence')}</span><Evidence items={resolution} /></div>}
+              <div className="stack-sm"><span className="label">{t('Citizen evidence')}</span><Evidence items={evidence} assessments={c.image_assessments} /></div>
+              {(resolution.length > 0 || c.status === 'resolved') && <div className="stack-sm"><span className="label">{t('Resolution evidence')}</span><Evidence items={resolution} assessments={c.image_assessments} /></div>}
               {c.original_text && c.original_text !== c.description && (
                 <details><summary className="small"><Sparkles size={13} aria-hidden style={{ verticalAlign: -2 }} /> Drafted with the assistant from the citizen’s own words{c.input_language && c.input_language !== 'en' ? ` (${c.input_language})` : ''}</summary>
                   <p className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{c.original_text}</p></details>
@@ -429,7 +458,7 @@ export default function ComplaintDetail() {
             <div className="card-head"><h3>{t('Details')}</h3></div>
             <dl className="card-body kv" style={{ margin: 0 }}>
               <dt>{t('Status')}</dt><dd><StatusBadge status={c.status} /></dd>
-              <dt>{t('Category')}</dt><dd>{c.category_name}</dd>
+              <dt>{t('Category')}</dt><dd className="cat-line"><CategoryIcon slug={c.category_slug} />{c.category_name}</dd>
               <dt>{t('Department')}</dt><dd>{c.department_name || <span className="muted">{t('Not yet assigned')}</span>}
                 {!c.department_id && c.suggested_department_name && <div className="small muted">Citizen confirmed: {c.suggested_department_name}</div>}</dd>
               {c.road_type && <><dt>{t('Road type')}</dt><dd>{c.ai_analysis?.rules?.road_type_label || c.road_type}{c.ai_analysis?.rules?.jurisdiction?.status === 'PENDING_JURISDICTION_REVIEW' && !c.department_id && <div className="small" style={{ color: 'var(--warn)' }}>{t('Pending jurisdiction review')}</div>}</dd></>}

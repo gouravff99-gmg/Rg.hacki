@@ -9,9 +9,10 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'civitrace-ka-'));
 process.env.DATA_DIR = dir;
 process.env.JWT_SECRET = 'test-secret';
+process.env.FORENSICS = 'off'; // image authenticity has its own test file
 process.env.DATASET_DIR = path.join(dir, 'none');
 process.env.GEMINI_API_KEY = '';
-delete process.env.ANTHROPIC_API_KEY;
+process.env.ANTHROPIC_API_KEY = ''; // never call the real API from tests (an empty value also stops .env from supplying one)
 
 let server, base, m;
 before(async () => {
@@ -76,18 +77,18 @@ test('unified demo dataset: 1,000-1,500 synthetic records, all 31 districts, sep
   assert.ok(live.points.every((p) => !p.id.startsWith('DEMO-')));
 });
 
-test('district analytics: live vs demo dataset (same records as the heatmap), critical counts, official data unavailable', async () => {
+test('district analytics: demo = all 31 districts (simulated, seeded), live separate, official data unavailable', async () => {
   const admin = await login({ email: 'admin@civitrace.demo', password: 'Admin@2026', as: 'admin' });
   const demo = (await admin.get('/admin/districts/ranking?source=demo')).data;
   assert.equal(demo.synthetic, true); assert.equal(demo.source, 'demo_dataset');
   assert.equal(demo.districts.length, 31);
-  const heat = (await admin.get('/demo/heatmap')).data.points;
-  assert.equal(demo.districts.reduce((s, d) => s + d.total, 0), heat.length, 'analytics use exactly the heatmap records');
-  assert.equal(demo.districts.reduce((s, d) => s + d.critical, 0), heat.filter((p) => p.severity === 'Critical').length);
-  assert.ok(demo.districts.filter((d) => d.rank).length >= 20);
+  assert.ok(demo.districts.every((d) => d.state === 'Karnataka' && d.rank), 'every district ranked');
+  const appDistricts = m.db.db.prepare('SELECT name FROM districts').all().map((r) => r.name).sort();
+  assert.deepEqual(demo.districts.map((d) => d.district_name).sort(), appDistricts, 'same district names as the database');
   const live = (await admin.get('/admin/districts/ranking')).data;
   assert.equal(live.synthetic, false); assert.equal(live.source, 'live_application_records');
   assert.equal(live.external_data.status, 'unavailable');
+  assert.equal(live.districts.reduce((s, d) => s + d.total, 0), m.db.db.prepare("SELECT COUNT(*) AS n FROM complaints WHERE district_id IS NOT NULL AND status != 'rejected'").get().n, 'live counts only real complaints');
 });
 
 test('overdue escalation: levels recorded once per deadline, notified, visible on the complaint', async () => {
@@ -183,4 +184,58 @@ test('login options are role-specific; audit log records sign-ins and actions (a
   assert.ok(log.some((a) => a.action.startsWith('complaint:')), 'complaint actions are audited');
   assert.ok(!JSON.stringify(log).includes('Admin@2026'), 'no passwords in the audit log');
   assert.equal((await (await register()).get('/admin/audit')).status, 403);
+});
+
+test('status workflow: UNDER REVIEW (and every status) is visible in admin lists, counts and the citizen view; no duplicates', async () => {
+  const c = await register();
+  const code = (await c.post('/complaints', form({ title: 'Streetlight off near park', description: 'The streetlight near the park gate has been off for a week.', category_id: 4, address: 'Park gate road' }))).data.code;
+  const admin = await login({ email: 'admin@civitrace.demo', password: 'Admin@2026' });
+  const totalBefore = m.db.db.prepare('SELECT COUNT(*) AS n FROM complaints').get().n;
+  const inList = async (q) => (await admin.get(`/complaints?pageSize=500&${q}`)).data.items.filter((x) => x.code === code).length;
+  const steps = [
+    ['under_review', () => admin.post(`/complaints/${code}/status`, { status: 'under_review' })],
+    ['assigned', () => admin.post(`/complaints/${code}/assign`, { department_id: 4 })],
+    ['in_progress', () => admin.post(`/complaints/${code}/status`, { status: 'in_progress' })],
+    ['resolved', () => admin.post(`/complaints/${code}/status`, { status: 'resolved', message: 'Bulb replaced' })],
+  ];
+  assert.equal(await inList('status=submitted'), 1);
+  for (const [status, act] of steps) {
+    const r = await act();
+    assert.equal(r.status, 200, `${status}: ${JSON.stringify(r.data)}`);
+    assert.equal(r.data.status, status, 'response carries the new status');
+    assert.equal((await admin.get(`/complaints/${code}`)).data.status, status, 'persisted (fresh read)');
+    assert.equal(await inList(`status=${status}`), 1, `${status} list shows it exactly once`);
+    assert.equal((await c.get(`/complaints/${code}`)).data.status, status, 'citizen sees the same status');
+    assert.equal((await c.get('/complaints?pageSize=100')).data.items.find((x) => x.code === code).status, status);
+    if (status === 'under_review') {
+      assert.equal(await inList('status=submitted'), 0);
+      assert.equal(await inList('status=submitted,under_review'), 1, 'the admin review queue still contains it');
+      const st = (await admin.get('/stats')).data.totals;
+      assert.ok(st.under_review >= 1 && st.pending_review >= st.under_review);
+      assert.ok((await c.get('/notifications')).data.items.some((x) => x.title.includes(code)), 'citizen notified');
+    }
+  }
+  assert.equal(m.db.db.prepare('SELECT COUNT(*) AS n FROM complaints').get().n, totalBefore, 'no duplicate complaints created');
+  const bad = await admin.post(`/complaints/${code}/status`, { status: 'submitted' });
+  assert.ok(bad.status >= 400, 'invalid transition rejected');
+  assert.equal((await admin.post(`/complaints/${code}/status`, { status: 'paused' })).status, 400, 'unknown status rejected');
+});
+
+test('voice fallback (Brave/Firefox): recorded audio is validated by content and transcribed server-side', async () => {
+  const gemini = await import('../src/services/gemini.js');
+  const c = await register();
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(2000, 7)]);
+  const send = (buf, lang = 'kn') => { const f = new FormData(); f.append('audio', new Blob([buf]), 'voice'); f.append('language', lang); return c.post('/complaints/transcribe', f); };
+  assert.equal((await send(Buffer.from('not audio at all, just text bytes'))).status, 400, 'content is checked, not the file name');
+  const off = await send(webm);
+  assert.equal(off.status, 503); assert.match(off.data.error, /GEMINI_API_KEY/);
+  process.env.GEMINI_API_KEY = 'test-key';
+  let seen;
+  gemini.setGeminiForTests({ generateContent: async (p) => { seen = p; return { text: JSON.stringify({ transcript: 'ನಮ್ಮ ರಸ್ತೆಯಲ್ಲಿ ದೊಡ್ಡ ಗುಂಡಿ ಇದೆ', detected_language: 'kn', speech_found: true }) }; } });
+  const ok = await send(webm);
+  assert.equal(ok.status, 200); assert.equal(ok.data.transcript, 'ನಮ್ಮ ರಸ್ತೆಯಲ್ಲಿ ದೊಡ್ಡ ಗುಂಡಿ ಇದೆ'); assert.equal(ok.data.detected_language, 'kn');
+  assert.equal(seen.contents[0].parts[1].inlineData.mimeType, 'audio/webm');
+  gemini.setGeminiForTests({ generateContent: async () => ({ text: JSON.stringify({ transcript: 'uh', detected_language: 'en', speech_found: false }) }) });
+  assert.equal((await send(webm)).data.transcript, '', 'no speech -> empty, nothing invented');
+  gemini.setGeminiForTests(null); process.env.GEMINI_API_KEY = '';
 });

@@ -39,7 +39,7 @@ export default function Duplicates() {
                 <div className="row small muted" style={{ marginTop: 4 }}>{d.category_name} <StatusBadge status={d.complaint_status} /></div>
               </div>
               <div style={{ textAlign: 'center' }}>
-                <div className="score" style={{ fontSize: 26 }}>{Math.round(d.score * 100)}%</div>
+                <div className="score" style={{ fontSize: '1.625rem' }}>{Math.round(d.score * 100)}%</div>
                 <div className="small muted">{t('match score')}</div>
                 <ArrowRight size={16} aria-hidden style={{ margin: '4px auto 0' }} />
               </div>

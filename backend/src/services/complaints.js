@@ -4,6 +4,7 @@ import { findDuplicates, haversine } from './duplicates.js';
 import { notify, adminIds, staffIds } from './notify.js';
 import { fieldWorkFor, isWorker } from './fieldwork.js';
 import { escalationsFor, getEscalationConfig } from './escalation.js';
+import { assessmentsFor } from './forensics.js';
 
 const hasFieldWork = (complaintId) => !!db.prepare("SELECT 1 FROM worker_assignments WHERE complaint_id = ? AND status != 'removed'").get(complaintId);
 
@@ -81,7 +82,9 @@ export function listComplaints(user, q = {}) {
   const where = [scope.sql];
   const params = { ...scope.params, now: now() };
   if (q.q) { where.push('(c.code LIKE :q OR c.title LIKE :q OR c.description LIKE :q OR c.address LIKE :q)'); params.q = `%${String(q.q).slice(0, 100)}%`; }
-  if (STATUSES.includes(q.status)) { where.push('c.status = :status'); params.status = q.status; }
+  // status: one status, a comma list (e.g. "submitted,under_review" = the admin review queue), or "open".
+  const wanted = String(q.status || '').split(',').filter((x) => STATUSES.includes(x));
+  if (wanted.length) { where.push(`c.status IN (${wanted.map((_, i) => `:st${i}`).join(',')})`); wanted.forEach((v, i) => { params[`st${i}`] = v; }); }
   if (q.status === 'open') where.push("c.status NOT IN ('resolved','rejected')");
   if (PRIORITIES.includes(q.priority)) { where.push('c.priority = :priority'); params.priority = q.priority; }
   if (q.category) { where.push('c.category_id = :category'); params.category = Number(q.category); }
@@ -162,6 +165,8 @@ export function getDetail(user, code) {
     ai_analysis: aiAnalysisFor(user, c.id),
     escalation_policy: (() => { const e = getEscalationConfig(); return { policy_label: e.policy_label, is_demo_configuration: e.is_demo_configuration }; })(),
     escalations: escalationsFor(c.id),
+    // Image authenticity results are for officials only (they are probabilistic signals, not findings).
+    image_assessments: internal ? assessmentsFor(c.id) : undefined,
     field: fieldWorkFor(user, c),
     // Workers act through field-work actions; with field assignments, "resolved" happens only through verification.
     allowed_transitions: isWorker(user) ? [] : Object.entries(TRANSITIONS[c.status] || {}).filter(([, roles]) => roles.includes(user.role))
@@ -335,6 +340,8 @@ export function stats(user) {
   const all = (sql, extra = {}) => db.prepare(sql).all({ ...p, ...extra });
   const totals = one(`SELECT COUNT(*) AS total,
     SUM(status IN ('submitted','under_review')) AS pending_review,
+    SUM(status = 'submitted') AS submitted,
+    SUM(status = 'under_review') AS under_review,
     SUM(status IN ('assigned','in_progress')) AS active,
     SUM(status = 'assigned') AS assigned,
     SUM(status = 'in_progress') AS in_progress,
@@ -496,7 +503,7 @@ export function similarComplaints(user, input) {
  * Officials see the (scoped) complaints inside each cell; citizens get aggregated counts only.
  */
 const SEVERITY_LABEL = { low: 'Low', moderate: 'Medium', high: 'High' };
-const STATUS_TEXT = { submitted: 'Submitted', under_review: 'Submitted', assigned: 'Assigned', in_progress: 'In Progress', resolved: 'Resolved' };
+const STATUS_TEXT = { submitted: 'Submitted', under_review: 'Under Review', assigned: 'Assigned', in_progress: 'In Progress', resolved: 'Resolved' };
 /** Located complaints as map points, same shape as the demo points. Citizens see all (counts/categories), never titles or names. */
 export function mapPoints(user) {
   const official = user.role !== 'citizen';

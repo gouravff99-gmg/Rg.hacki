@@ -42,6 +42,28 @@ const DYNAMIC = [
   // login roles, district table columns, escalation reasons (server-defined labels)
   'Department manager', 'Admin', 'Roads department manager', 'Score', 'Total', 'Pending', 'Avg. time', 'Resolution rate', 'SLA compliance', 'Reopened', 'Trend (SLA)',
   'SLA at risk', 'SLA deadline passed', 'Overdue by more than a full SLA window', 'Unknown locality',
+  // knowledge-base states, page methods, image authenticity labels, admin nav (label tables)
+  'Image review', 'Uploaded', 'Extracting (incl. OCR)', 'Chunking', 'Embedding', 'Indexed', 'Indexed · some pages unreadable', 'Partially indexed',
+  'Requires review', 'Failed', 'Text layer', 'Unreadable', 'Likely original', 'AI-generated suspected', 'Manipulation suspected', 'Inconclusive', 'Reviewed',
+  // district rankings (label tables)
+  'Excellent', 'Good', 'Moderate', 'Needs improvement', 'Insufficient data', 'Gold', 'Silver', 'Bronze', 'SLA compliance', 'Resolution rate', 'Resolution speed',
+  'Pending complaints', 'Not reopened', 'Resolved within the promised time', 'Complaints resolved out of all received', 'How quickly complaints are fixed (median time)',
+  'Few complaints left open past their deadline', 'Fixes that held: citizens did not reopen them', 'chosen by you', 'from your latest complaint', 'from your location (approximate)',
+  'Location is not available in this browser. Please choose your district.', 'Your location is not near any district in this ranking. Please choose your district.',
+  'Location permission was not given. You can choose your district instead.', 'District rankings', 'District analytics', 'Karnataka', 'Maharashtra', 'Tamil Nadu', 'Telangana',
+  'Kerala', 'Gujarat', 'Uttar Pradesh', 'Rajasthan', 'Andhra Pradesh',
+  // API configuration + knowledge base health (label tables and backend explanations)
+  'Connected', 'Invalid API Key', 'Quota Exceeded', 'Rate Limited', 'Model Unavailable', 'Network Error', 'Configuration Missing', 'Unknown Error',
+  'The provider accepted the key and answered a test request.', 'The provider rejected the API key. Check that it was copied completely and has not been revoked.',
+  'The key works, but its quota or billing limit is used up. Add credits / raise the quota, or wait for the quota to reset.', 'Too many requests in a short time. Retry in a minute.',
+  'The configured model is not available for this key. Choose another model or clear the field to use the default.',
+  'The provider could not be reached from the server (network, firewall or DNS). Retry later.', 'No API key is configured for this provider.', 'The provider returned an unexpected error.',
+  'Database', 'Documents', 'Text extraction', 'Search index', 'Embeddings', 'Retrieval', 'AI provider', 'Available', 'Working', 'Healthy', 'Empty', 'Degraded', 'Not configured', 'Not checked',
+  'Total documents', 'Extracted documents', 'Total chunks', 'Indexed chunks', 'Failed chunks', 'Pending chunks', 'OCR-required pages', 'Last successful sync', 'OCR required',
+  // district rankings (spec 2)
+  'DEMO DATA — SIMULATED RESULTS — NOT OFFICIAL GOVERNMENT STATISTICS', 'Performance score', 'Potholes', 'Road surface damage', 'Drainage & waterlogging', 'Streetlights',
+  'Footpaths & pedestrian safety', 'Garbage & debris on roads', 'Roads & Infrastructure', 'Public Works Department', 'Drainage & Sewerage', 'Electrical maintenance', 'Solid Waste Management',
+  'Overall score', 'Average resolution time', 'District',
   // district names (official spellings used by the app)
   'Karnataka', 'Bagalkote', 'Ballari', 'Belagavi', 'Bengaluru Rural', 'Bengaluru South (Ramanagara)', 'Bengaluru Urban', 'Bidar', 'Chamarajanagar', 'Chikkaballapura',
   'Chikkamagaluru', 'Chitradurga', 'Dakshina Kannada', 'Davanagere', 'Dharwad', 'Gadag', 'Hassan', 'Haveri', 'Kalaburagi', 'Kodagu', 'Kolar', 'Koppal', 'Mandya',

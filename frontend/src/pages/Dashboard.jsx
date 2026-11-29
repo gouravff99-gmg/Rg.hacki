@@ -12,6 +12,7 @@ import { HeatPanel, HeatLegend, useHeat } from '../components/Heat.jsx';
 import { WorkerQueue } from '../components/FieldWork.jsx';
 
 import { t } from '../lib/i18n.jsx';
+import { CategoryIcon } from '../components/CategoryIcon.jsx';
 function ActivityFeed({ items }) {
   if (!items?.length) return <Empty icon={Activity} title={t('No activity yet')}>{t('Updates on complaints will appear here.')}</Empty>;
   return items.map((a) => (
@@ -47,7 +48,7 @@ function Citizen({ s, user }) {
         action={<Link className="btn btn-accent" to="/app/complaints/new"><PlusCircle aria-hidden />{t('Report an issue')}</Link>} />
       <div className="metrics stagger" style={{ marginBottom: 16 }}>
         <Metric icon={Inbox} label={t('Total submitted')} value={tot?.total} loading={!s} />
-        <Metric icon={Eye} label={t('Under review')} value={tot?.pending_review} loading={!s} foot="Awaiting verification" />
+        <Metric icon={Eye} label={t('Submitted or under review')} value={tot?.pending_review} loading={!s} foot={t('{n} under review', { n: tot?.under_review ?? 0 })} to="/app/complaints?status=submitted,under_review" />
         <Metric icon={Wrench} label={t('In progress')} value={tot?.active} loading={!s} foot="Assigned or being fixed" />
         <Metric icon={CheckCircle2} label={t('Resolved')} value={tot?.resolved} loading={!s} />
       </div>
@@ -64,7 +65,7 @@ function Citizen({ s, user }) {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div className="row" style={{ gap: 8 }}><span className="code-pill">{c.code}</span>{c.is_demo ? <DemoBadge /> : null}</div>
                 <div style={{ fontWeight: 600, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.title}</div>
-                <div className="small muted">{c.category_name} · {c.department_name || 'Awaiting assignment'} · {ago(c.updated_at)}</div>
+                <div className="small muted cat-line"><CategoryIcon slug={c.category_slug} size={13} />{c.category_name} · {c.department_name || t('Awaiting assignment')} · {ago(c.updated_at)}</div>
               </div>
               <StatusBadge status={c.status} />
             </Link>
@@ -130,10 +131,11 @@ function Admin({ s }) {
   const tot = s?.totals;
   return (
     <>
-      <Head title={t('Civic operations overview')} sub="All figures are computed live from the complaint record." action={<Link className="btn btn-primary" to="/app/complaints?status=submitted"><ListChecks aria-hidden />{t('Review new complaints')}</Link>} />
+      <Head title={t('Civic operations overview')} sub="All figures are computed live from the complaint record." action={<Link className="btn btn-primary" to="/app/complaints?status=submitted,under_review"><ListChecks aria-hidden />{t('Review queue')}</Link>} />
       <div className="metrics stagger" style={{ marginBottom: 16 }}>
         <Metric icon={Layers} label={t('Total complaints')} value={tot?.total} loading={!s} />
-        <Metric icon={Eye} label={t('Pending review')} value={tot?.pending_review} loading={!s} tone={tot?.pending_review ? 'accent' : ''} foot="Submitted or under review" />
+        <Metric icon={Inbox} label={t('New (submitted)')} value={tot?.submitted} loading={!s} tone={tot?.submitted ? 'accent' : ''} foot={t('Not yet reviewed')} to="/app/complaints?status=submitted" />
+        <Metric icon={Eye} label={t('Under review')} value={tot?.under_review} loading={!s} foot={t('Being reviewed by the administration')} to="/app/complaints?status=under_review" />
         <Metric icon={Wrench} label={t('Active')} value={tot?.active} loading={!s} foot="Assigned or in progress" />
         <Metric icon={CheckCircle2} label={t('Resolved')} value={tot?.resolved} loading={!s} />
         <Metric icon={TimerOff} label={t('Overdue')} value={s?.overdue} loading={!s} tone={s?.overdue ? 'alert' : ''} foot="Past SLA deadline, still open" />

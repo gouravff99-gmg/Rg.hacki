@@ -49,7 +49,22 @@ CREATE TABLE IF NOT EXISTS kb_chunks (
 );
 CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(document_id, page);
 CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(text, chunk_id UNINDEXED);
+CREATE TABLE IF NOT EXISTS kb_pages (
+  document_id INTEGER NOT NULL REFERENCES kb_documents(id) ON DELETE CASCADE,
+  page INTEGER NOT NULL,
+  method TEXT NOT NULL,            -- text | ocr | none
+  chars INTEGER NOT NULL,
+  ocr_confidence REAL,
+  error TEXT,
+  text TEXT NOT NULL,
+  PRIMARY KEY (document_id, page)
+);
 `);
+// Pipeline stage + counters (additive columns). status keeps its CHECK constraint; the displayed state is derived below.
+for (const [col, def] of [['stage', 'TEXT'], ['ocr_pages', 'INTEGER NOT NULL DEFAULT 0'], ['failed_pages', 'INTEGER NOT NULL DEFAULT 0'],
+  ['failed_embeddings', 'INTEGER NOT NULL DEFAULT 0'], ['embedding_error', 'TEXT'], ['ocr_info', 'TEXT']]) {
+  if (!db.prepare('PRAGMA table_info(kb_documents)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE kb_documents ADD COLUMN ${col} ${def}`);
+}
 
 // ---------- chunking ----------
 const CHUNK = 1200, OVERLAP = 150, MIN_PAGE_CHARS = 40;
@@ -116,10 +131,28 @@ export function addDocument(buffer, meta, userId = null) {
 // One ingestion at a time, in the background: complaint registration is never blocked by it.
 let queue = Promise.resolve();
 const pending = new Set();
-export function enqueue(id) {
+// Several app processes can share one database (e.g. two dev servers). A document is worked on by one process at a time:
+// a job first CLAIMS it atomically; a claim held by a process that is still making progress (updated within STALE_MS)
+// is respected. Progress updates (setDoc) refresh updated_at, which acts as the heartbeat.
+const STALE_MS = 10 * 60e3;
+function claim(id, stage) {
+  const t = now();
+  return db.prepare(`UPDATE kb_documents SET status = 'processing', stage = :stage, updated_at = :t
+    WHERE id = :id AND NOT (status = 'processing' AND updated_at > :stale)`).run({ id, stage, t, stale: new Date(Date.now() - STALE_MS).toISOString() }).changes > 0;
+}
+
+export function enqueue(id, { embedOnly = false } = {}) {
   if (pending.has(id)) return;
   pending.add(id);
-  queue = queue.then(() => ingest(id)).catch((e) => console.error('[kb] ingestion crashed', e)).finally(() => pending.delete(id));
+  queue = queue.then(() => (embedOnly ? embedDocument(id) : ingest(id))).catch((e) => console.error('[kb] ingestion crashed', e)).finally(() => pending.delete(id));
+}
+/** Retry only the chunks that have no embedding yet (existing vectors are kept). */
+export function retryEmbeddings(id) {
+  const d = getDoc(id);
+  if (!d) return false;
+  if (!d.chunk_count) { enqueue(id); return true; } // nothing extracted yet: full ingestion
+  enqueue(id, { embedOnly: true });
+  return true;
 }
 export const ingestionIdle = () => queue;
 
@@ -129,7 +162,8 @@ const invalidate = () => { vectorCache = null; };
 export async function ingest(id) {
   const doc = getDoc(id);
   if (!doc) return;
-  setDoc(id, { status: 'processing', error: null });
+  if (!claim(id, 'extracting')) { console.log(`[kb] document ${id} is being processed by another process; skipped`); return; }
+  setDoc(id, { error: null, embedding_error: null });
   let extracted;
   try {
     const { stdout } = await run(process.env.PYTHON || 'python', ['-I', path.join(config.root, 'scripts', 'rag', 'extract_pdf.py'), path.join(KB_DIR, doc.stored_name)],
@@ -139,12 +173,23 @@ export async function ingest(id) {
     setDoc(id, { status: 'failed', error: `Text extraction failed (corrupt or unreadable PDF?): ${String(e.stderr || e.message).split('\n').filter(Boolean).pop()?.slice(0, 300)}` });
     return;
   }
-  const { chunks, textPages } = chunkPages(extracted.pages);
+  // Keep what happened to every page (text layer, OCR or unreadable, with the reason) for the admin view.
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM kb_pages WHERE document_id = ?').run(id);
+    const insPage = db.prepare('INSERT INTO kb_pages (document_id, page, method, chars, ocr_confidence, error, text) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const pg of extracted.pages) insPage.run(id, pg.page, pg.method || 'text', pg.chars ?? pg.text.length, pg.ocr_confidence ?? null, pg.error ?? null, pg.text);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  const ocrPages = extracted.pages.filter((pg) => pg.method === 'ocr').length;
+  const failedPages = extracted.pages.filter((pg) => pg.method === 'none').length;
+  setDoc(id, { stage: 'chunking', ocr_pages: ocrPages, failed_pages: failedPages, ocr_info: JSON.stringify(extracted.ocr || null) });
+  const { chunks, textPages } = chunkPages(extracted.pages.filter((pg) => pg.method !== 'none'));
   const seen = new Set();
   const unique = chunks.filter((c) => { const h = sha(c.text.toLowerCase().replace(/\W+/g, '')); c.hash = h; return !seen.has(h) && seen.add(h); });
   const noText = extracted.page_count - textPages;
   if (!unique.length) {
-    setDoc(id, { status: 'failed', page_count: extracted.page_count, text_pages: 0, chunk_count: 0, error: 'No extractable text (scanned images). OCR is not installed, so this document cannot be indexed.' });
+    setDoc(id, { status: 'failed', stage: null, page_count: extracted.page_count, text_pages: 0, chunk_count: 0, error: `No readable text: ${failedPages} page(s) without a text layer could not be OCR-processed (see the page list).` });
     return;
   }
   // Re-indexing keeps the stored vector of any chunk whose text did not change (no repeated embedding cost).
@@ -160,16 +205,18 @@ export async function ingest(id) {
   } catch (e) { db.exec('ROLLBACK'); setDoc(id, { status: 'failed', error: `Storing chunks failed: ${e.message}` }); return; }
   setDoc(id, { page_count: extracted.page_count, text_pages: textPages, chunk_count: unique.length, duplicate_chunks: chunks.length - unique.length,
     embedded_count: db.prepare('SELECT COUNT(embedding) AS n FROM kb_chunks WHERE document_id = ?').get(id).n,
-    error: noText ? `${noText} page(s) had no extractable text (images/scanned; OCR not installed) and were skipped.` : null });
+    error: noText ? `${failedPages} page(s) unreadable${ocrPages ? `; ${ocrPages} page(s) read with OCR` : ''}. See the page list for reasons.` : (ocrPages ? `${ocrPages} page(s) read with OCR.` : null) });
   invalidate();
-  await embedDocument(id);
+  await embedDocument(id, { claimed: true });
 }
 
 /** Embeds chunks that have no vector yet. INDEXED only when every chunk has one; otherwise REQUIRES_REVIEW (keyword search still works). */
-export async function embedDocument(id) {
-  const doc = getDoc(id);
-  const note = (msg) => [doc.error, msg].filter(Boolean).join(' ');
-  if (!embeddingsEnabled()) { setDoc(id, { status: 'requires_review', error: note('No embedding provider configured (GEMINI_API_KEY); keyword search only.') }); return; }
+export async function embedDocument(id, { claimed = false } = {}) {
+  if (!getDoc(id)) return;
+  if (!claimed && !claim(id, 'embedding')) { console.log(`[kb] document ${id} is being processed by another process; skipped`); return; }
+  const counts = () => db.prepare('SELECT COUNT(*) AS n, COUNT(embedding) AS e FROM kb_chunks WHERE document_id = ?').get(id);
+  if (!embeddingsEnabled()) { const c = counts(); setDoc(id, { status: 'requires_review', stage: null, failed_embeddings: c.n - c.e, embedding_error: 'No embedding provider configured (GEMINI_API_KEY); keyword search only.' }); return; }
+  setDoc(id, { status: 'processing', stage: 'embedding', embedding_error: null });
   const todo = db.prepare('SELECT id, text FROM kb_chunks WHERE document_id = ? AND embedding IS NULL ORDER BY id').all(id);
   const BATCH = Number(process.env.KB_EMBED_BATCH || 25);
   // Pace to the provider's per-minute limit (Gemini free tier counts each text: 100/min).
@@ -183,25 +230,44 @@ export async function embedDocument(id) {
       if (vecs.length !== batch.length) throw new Error('embedding count mismatch');
       const up = db.prepare('UPDATE kb_chunks SET embedding = ? WHERE id = ?');
       db.exec('BEGIN'); batch.forEach((c, k) => up.run(new Uint8Array(vecs[k].buffer), c.id)); db.exec('COMMIT');
-      i += BATCH; failures = 0;
+      i += BATCH; failures = 0; markSync();
       setDoc(id, { embedded_count: db.prepare('SELECT COUNT(*) AS n FROM kb_chunks WHERE document_id = ? AND embedding IS NOT NULL').get(id).n });
       if (!process.env.KB_BACKOFF_MS && i < todo.length) await new Promise((r) => setTimeout(r, (batch.length * 60000) / perMinute));
     } catch (e) {
+      // Permanent errors and an exhausted DAILY quota stop at once (retrying cannot help today); per-minute limits and
+      // transient errors are retried with exponential backoff + jitter, honouring the provider's retry delay, at most 6 times.
       const permanent = e instanceof AiUnavailable && ['auth', 'config', 'model', 'request'].includes(e.kind);
-      // Bounded exponential backoff for rate limits/transient errors; permanent errors stop at once.
-      if (permanent || ++failures > 5) { // a daily quota ends here too: status REQUIRES_REVIEW, resume later with npm run kb:ingest
-        const done = db.prepare('SELECT COUNT(*) AS n FROM kb_chunks WHERE document_id = ? AND embedding IS NOT NULL').get(id).n;
-        setDoc(id, { status: 'requires_review', embedded_count: done, error: note(`Embeddings incomplete (${done}/${todo.length + (doc.embedded_count || 0)}): ${e.message}. Keyword search works; re-index to retry.`) });
+      const daily = e.quotaScope === 'day';
+      if (permanent || daily || ++failures > 6) {
+        const c = counts();
+        const why = daily ? (/^Daily embedding quota/.test(e.message) ? `${e.message} Use "Retry failed processing" then.` : 'Daily embedding quota exhausted; use "Retry embeddings" after the quota resets')
+          : permanent ? e.message : `Gave up after repeated errors: ${e.message}`;
+        setDoc(id, { status: 'requires_review', stage: null, embedded_count: c.e, failed_embeddings: c.n - c.e, embedding_error: why });
         invalidate();
         return;
       }
-      await new Promise((r) => setTimeout(r, backoff * 2 ** (failures - 1))); // 15 s, 30 s, 1 min, 2 min, 4 min
+      const wait = Math.max(e.retryAfterMs || 0, backoff * 2 ** (failures - 1)) * (0.75 + Math.random() * 0.5);
+      setDoc(id, { embedding_error: `Waiting ${Math.round(wait / 1000)} s (${e.kind || 'error'}${e.quotaScope ? `, per-${e.quotaScope} limit` : ''}); attempt ${failures}/6` });
+      await new Promise((r) => setTimeout(r, wait));
     }
   }
-  const total = db.prepare('SELECT COUNT(*) AS n, COUNT(embedding) AS e FROM kb_chunks WHERE document_id = ?').get(id);
-  if (total.n > 0 && total.e === total.n) setDoc(id, { status: 'indexed', embedded_count: total.e, embedding_model: `${embeddingModel()}@${embeddingDim()}`, indexed_at: now() });
-  else setDoc(id, { status: 'requires_review', embedded_count: total.e, error: note(`Only ${total.e}/${total.n} chunks embedded.`) });
+  const total = counts();
+  if (total.n > 0 && total.e === total.n) setDoc(id, { status: 'indexed', stage: null, embedded_count: total.e, failed_embeddings: 0, embedding_error: null, embedding_model: `${embeddingModel()}@${embeddingDim()}`, indexed_at: now() });
+  else setDoc(id, { status: 'requires_review', stage: null, embedded_count: total.e, failed_embeddings: total.n - total.e, embedding_error: `Only ${total.e}/${total.n} chunks embedded.` });
   invalidate();
+}
+
+const markSync = () => db.prepare(`INSERT INTO app_settings (key, value, updated_at) VALUES ('kb_last_sync', ?, ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(JSON.stringify(now()), now());
+// Last time embeddings were stored (falls back to the newest fully indexed document, for data indexed before tracking began).
+export const lastSync = () => { const r = db.prepare("SELECT value FROM app_settings WHERE key = 'kb_last_sync'").get(); return r ? JSON.parse(r.value) : db.prepare('SELECT MAX(indexed_at) AS t FROM kb_documents').get().t; };
+
+/** Retries every active document with missing embeddings or a failed extraction; finished work is kept. */
+export function retryAllFailed() {
+  const docs = db.prepare(`SELECT id FROM kb_documents WHERE superseded_by IS NULL AND status != 'processing'
+    AND (status = 'failed' OR chunk_count > embedded_count)`).all();
+  docs.forEach((d) => retryEmbeddings(d.id));
+  return docs.length;
 }
 
 export function reindex(id, { reembed = false } = {}) {
@@ -221,8 +287,22 @@ export function removeDocument(id) {
   return true;
 }
 
+/** Displayed pipeline state: UPLOADED -> EXTRACTING (incl. OCR) -> CHUNKING -> EMBEDDING -> INDEXED / OCR_REQUIRED / PARTIALLY_INDEXED / REQUIRES_REVIEW / FAILED. */
+export function displayState(d) {
+  if (d.status === 'processing' || d.status === 'uploaded') return ({ extracting: 'EXTRACTING', chunking: 'CHUNKING', embedding: 'EMBEDDING' }[d.stage] || 'UPLOADED');
+  if (d.status === 'indexed') return d.failed_pages ? 'OCR_REQUIRED' : 'INDEXED'; // some pages still need OCR: not fully indexed
+  if (d.status === 'failed') return 'FAILED';
+  return d.embedded_count > 0 && d.embedded_count < d.chunk_count ? 'PARTIALLY_INDEXED' : 'REQUIRES_REVIEW';
+}
 export const listDocuments = () => db.prepare('SELECT * FROM kb_documents ORDER BY superseded_by IS NOT NULL, title, version DESC').all()
-  .map(({ stored_name, sha256, ...d }) => ({ ...d, sha256: sha256.slice(0, 12), active: !d.superseded_by }));
+  .map(({ stored_name, sha256, ocr_info, ...d }) => ({ ...d, sha256: sha256.slice(0, 12), active: !d.superseded_by, display_state: displayState(d),
+    pending_embeddings: Math.max(0, d.chunk_count - d.embedded_count), progress: d.chunk_count ? Math.round((100 * d.embedded_count) / d.chunk_count) : 0,
+    ocr: ocr_info ? JSON.parse(ocr_info) : null }));
+/** Per-page extraction results (method, OCR confidence, reason for unreadable pages); text only for one page on request. */
+export function documentPages(id, { page, failedOnly } = {}) {
+  if (page) return db.prepare('SELECT page, method, chars, ocr_confidence, error, text FROM kb_pages WHERE document_id = ? AND page = ?').get(id, page) || null;
+  return db.prepare(`SELECT page, method, chars, ocr_confidence, error FROM kb_pages WHERE document_id = ? ${failedOnly ? "AND method = 'none'" : ''} ORDER BY page`).all(id);
+}
 export const documentChunks = (id, { page, limit = 50, offset = 0 } = {}) => ({
   document: listDocuments().find((d) => d.id === id) || null,
   chunks: db.prepare(`SELECT id, page, seq, text, embedding IS NOT NULL AS embedded FROM kb_chunks WHERE document_id = ? ${page ? 'AND page = ?' : ''} ORDER BY page, seq LIMIT ? OFFSET ?`)
@@ -326,14 +406,60 @@ export async function retrieve({ text, issueType = null, roadType = 'unknown', t
 }
 
 export function kbStats() {
-  return db.prepare(`SELECT COUNT(*) AS documents, SUM(status = 'indexed') AS indexed, SUM(status = 'failed') AS failed, SUM(status = 'requires_review') AS requires_review,
-    SUM(status IN ('uploaded','processing')) AS processing, COALESCE(SUM(chunk_count), 0) AS chunks, COALESCE(SUM(embedded_count), 0) AS embedded, COALESCE(SUM(page_count), 0) AS pages
+  const s = db.prepare(`SELECT COUNT(*) AS documents, SUM(status = 'indexed') AS indexed, SUM(status = 'failed') AS failed, SUM(status = 'requires_review') AS requires_review,
+    SUM(status IN ('uploaded','processing')) AS processing, COALESCE(SUM(chunk_count), 0) AS chunks, COALESCE(SUM(embedded_count), 0) AS embedded, COALESCE(SUM(page_count), 0) AS pages,
+    COALESCE(SUM(ocr_pages), 0) AS ocr_pages, COALESCE(SUM(failed_pages), 0) AS failed_pages, COALESCE(SUM(chunk_count - embedded_count), 0) AS pending_embeddings,
+    COALESCE(SUM(chunk_count > 0), 0) AS extracted_documents, COALESCE(SUM(MIN(COALESCE(failed_embeddings, 0), chunk_count - embedded_count)), 0) AS failed_chunks,
+    COALESCE(SUM(status = 'indexed' AND COALESCE(failed_pages, 0) = 0), 0) AS fully_indexed
     FROM kb_documents WHERE superseded_by IS NULL`).get();
+  // failed = attempted and refused (e.g. quota); pending = not attempted yet. Both are chunks without an embedding.
+  return { ...s, indexed_chunks: s.embedded, pending_chunks: Math.max(0, s.pending_embeddings - s.failed_chunks), ocr_required_pages: s.failed_pages, last_sync: lastSync() };
 }
+
+/**
+ * Live health check of the knowledge base: every component is exercised for real (database, documents, PDF text
+ * extraction + OCR tools, full-text index, embeddings, retrieval with a test query, the AI provider). Never reports
+ * healthy when a critical part fails.
+ */
+export async function healthCheck({ testProvider } = {}) {
+  const checked_at = now();
+  const c = {};
+  const time = async (fn) => { const t0 = performance.now(); try { return { ...(await fn()), ms: Math.round(performance.now() - t0) }; } catch (e) { return { status: 'failed', error: String(e?.message || e).slice(0, 300), ms: Math.round(performance.now() - t0) }; } };
+  c.database = await time(async () => { db.prepare('SELECT COUNT(*) AS n FROM kb_documents').get(); return { status: 'connected' }; });
+  const st = kbStats();
+  c.documents = { status: st.documents ? 'available' : 'empty', detail: `${st.documents} active · ${st.extracted_documents} extracted · ${st.chunks} chunks` };
+  c.extraction = await time(async () => {
+    const probe = "import json, os, shutil, pypdf\nd = r'C:\\Program Files\\Tesseract-OCR\\tesseract.exe'\nt = os.environ.get('TESSERACT_CMD') or shutil.which('tesseract') or (d if os.path.exists(d) else None)\nprint(json.dumps({'pypdf': pypdf.__version__, 'tesseract': t}))";
+    const { stdout } = await run(process.env.PYTHON || 'python', ['-I', '-c', probe], { timeout: 20000 });
+    const r = JSON.parse(stdout);
+    return { status: 'available', detail: `pypdf ${r.pypdf} · OCR: ${r.tesseract ? 'Tesseract available' : 'not available (scanned pages cannot be read)'}`, ocr: !!r.tesseract };
+  });
+  c.index = await time(async () => {
+    const fts = db.prepare('SELECT COUNT(*) AS n FROM kb_fts').get().n;
+    return { status: fts > 0 ? 'available' : 'empty', detail: `${fts} chunks in the full-text index · ${st.embedded} with embeddings` };
+  });
+  c.embeddings = !embeddingsEnabled() ? { status: 'not_configured', detail: 'GEMINI_API_KEY is not set: keyword search only.' }
+    : await time(async () => { const v = await embedTexts(['knowledge base health check'], 'RETRIEVAL_QUERY'); return { status: 'working', detail: `${embeddingModel()} returned ${v[0].length} dims` }; });
+  c.retrieval = await time(async () => {
+    const r = await retrieve({ text: 'pothole repair patching', roadType: 'unknown', topK: 3 });
+    const top = r.retrieved_documents[0];
+    return { status: r.retrieved_documents.length ? 'working' : 'failed', detail: top ? `${r.mode} search · "${top.document_title}" p. ${top.page_number}` : 'The test query returned nothing.', mode: r.mode };
+  });
+  c.ai_provider = testProvider ? await testProvider() : { status: 'not_checked' };
+  const critical = c.database.status !== 'connected' || c.documents.status !== 'available' || c.retrieval.status !== 'working';
+  const degraded = ['failed', 'not_configured'].includes(c.embeddings.status) || c.ai_provider.status === 'failed' || c.extraction.status === 'failed'
+    || c.index.status !== 'available' || st.pending_embeddings > 0 || st.failed_pages > 0;
+  const out = { checked_at, overall: critical ? 'failed' : degraded ? 'degraded' : 'healthy', checks: c, stats: st };
+  db.prepare(`INSERT INTO app_settings (key, value, updated_at) VALUES ('kb_health_last', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(JSON.stringify(out), now());
+  return out;
+}
+export const lastHealth = () => { const r = db.prepare("SELECT value FROM app_settings WHERE key = 'kb_health_last'").get(); return r ? JSON.parse(r.value) : null; };
 
 /** After a restart, finish documents whose ingestion was interrupted. */
 export function resumeIngestion() {
-  const ids = db.prepare("SELECT id FROM kb_documents WHERE status IN ('uploaded','processing') AND superseded_by IS NULL").all().map((r) => r.id);
+  // Only documents whose processing stalled (no progress for STALE_MS): a live job in another process is left alone.
+  const ids = db.prepare("SELECT id FROM kb_documents WHERE status IN ('uploaded','processing') AND superseded_by IS NULL AND (status = 'uploaded' OR updated_at < ?)")
+    .all(new Date(Date.now() - STALE_MS).toISOString()).map((r) => r.id);
   ids.forEach(enqueue); // ingest() reuses stored vectors, so an interrupted document is not re-embedded from scratch
   return ids.length;
 }

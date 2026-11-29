@@ -135,7 +135,19 @@ export async function embedTexts(texts, taskType) {
     try {
       const r = await getClient().models.embedContent({ model: embeddingModel(), contents: texts, config: { taskType, outputDimensionality: embeddingDim(), httpOptions: { timeout: 30000 } } });
       vectors = r.embeddings.map((e) => e.values);
-    } catch (e) { throw e instanceof AiUnavailable ? e : classify(e); }
+    } catch (e) {
+      if (e instanceof AiUnavailable) throw e;
+      const c = classify(e);
+      // Keep what the provider said about retrying: delay (retryDelay / Retry-After) and quota scope (per-minute vs per-day).
+      const msg = String(e?.message || '');
+      const delay = msg.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) || msg.match(/retry in (\d+(?:\.\d+)?)\s*s/i);
+      c.retryAfterMs = delay ? Math.ceil(Number(delay[1]) * 1000) : null;
+      c.quotaScope = /PerDay|per day|daily/i.test(msg) ? 'day' : /PerMinute|per minute/i.test(msg) ? 'minute' : null;
+      // Say what actually happened (the generic message suggests "try again in a minute", wrong for a daily quota).
+      if (c.quotaScope === 'day') c.message = `Daily embedding quota for ${embeddingModel()} is used up${c.retryAfterMs ? `; it resets in about ${Math.max(1, Math.round(c.retryAfterMs / 3600e3))} h` : ''}. Completed work is kept; retry after the reset.`;
+      else if (c.quotaScope === 'minute') c.message = `Per-minute embedding limit reached${c.retryAfterMs ? `; retry in ${Math.ceil(c.retryAfterMs / 1000)} s` : ''}.`;
+      throw c;
+    }
   }
   return vectors.map((v) => {
     const a = Float32Array.from(v);

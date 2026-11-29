@@ -47,11 +47,12 @@ export function I18nProvider({ children, initial }) {
 }
 export const useI18n = () => useContext(Ctx);
 
+const SHORT = { en: 'EN', kn: 'ಕ', hi: 'हि' };
 export function LanguageSwitcher({ compact }) {
   const { lang, setLang } = useI18n();
   return (
     <div className={`seg lang-switch${compact ? ' seg-sm' : ''}`} role="radiogroup" aria-label={t('Interface language')}>
-      {UI_LANGUAGES.map((l) => <button key={l.code} type="button" role="radio" aria-checked={lang === l.code} lang={l.code} onClick={() => setLang(l.code)}>{l.label}</button>)}
+      {UI_LANGUAGES.map((l) => <button key={l.code} type="button" role="radio" aria-checked={lang === l.code} lang={l.code} onClick={() => setLang(l.code)} aria-label={l.label}>{compact ? <><span className="lang-long">{l.label}</span><span className="lang-short" aria-hidden>{SHORT[l.code]}</span></> : l.label}</button>)}
     </div>
   );
 }

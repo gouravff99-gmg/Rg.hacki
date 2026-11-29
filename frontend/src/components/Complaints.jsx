@@ -14,6 +14,7 @@ import { prepareImageForUpload } from '../lib/image.js';
 import { StatusBadge, Priority, SlaTag, DemoBadge, Skeleton, Empty, Button } from './ui.jsx';
 
 import { t } from '../lib/i18n.jsx';
+import { CategoryIcon } from './CategoryIcon.jsx';
 const FILTER_KEYS = ['q', 'status', 'category', 'department', 'district', 'priority', 'sla', 'sort', 'order', 'page'];
 
 /** Searchable, filterable, sortable, paginated complaints table. Filters live in the URL so views are shareable. */
@@ -52,7 +53,8 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
         <select className="select select-sm" value={f.status} onChange={(e) => set({ status: e.target.value })} aria-label={t('Filter by status')}>
           <option value="">{t('All statuses')}</option>
           <option value="open">{t('All open')}</option>
-          {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          <option value="submitted,under_review">{t('Review queue (submitted + under review)')}</option>
+          {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
         </select>
         <select className="select select-sm" value={f.category} onChange={(e) => set({ category: e.target.value })} aria-label={t('Filter by category')}>
           <option value="">{t('All categories')}</option>
@@ -75,11 +77,11 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
         {!isCitizen && <>
           <select className="select select-sm" value={f.priority} onChange={(e) => set({ priority: e.target.value })} aria-label={t('Filter by priority')}>
             <option value="">{t('All priorities')}</option>
-            {['critical', 'high', 'medium', 'low'].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}
+            {['critical', 'high', 'medium', 'low'].map((p) => <option key={p} value={p}>{t(p)}</option>)}
           </select>
           <select className="select select-sm" value={f.sla} onChange={(e) => set({ sla: e.target.value })} aria-label={t('Filter by SLA')}>
             <option value="">{t('Any SLA state')}</option>
-            {Object.entries(SLA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(SLA).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
           </select>
         </>}
         {active && <Button size="sm" variant="ghost" icon={X} onClick={() => { setQ(''); setParams({}, { replace: true }); }}>{t('Clear')}</Button>}
@@ -110,7 +112,7 @@ export function ComplaintTable({ pageSize = 15, emptyAction }) {
                 <td>
                   <div className="t-title" title={c.title}>{c.title}</div>
                   <div className="t-sub row" style={{ gap: 6 }}>
-                    <span className="show-sm code-pill">{c.code}</span>{c.category_name}
+                    <span className="show-sm code-pill">{c.code}</span><span className="cat-line"><CategoryIcon slug={c.category_slug} size={14} />{c.category_name}</span>
                     {c.is_demo ? <DemoBadge /> : null}
                     {c.pending_duplicates > 0 && !isCitizen && <span className="chip" title={t('Possible duplicate awaiting review')}><Copy aria-hidden />{t('Possible duplicate')}</span>}
                     {c.confirmations > 0 && <span className="chip" title={t('Unique citizens confirming it is still unresolved')}><Users aria-hidden />{c.confirmations} still broken</span>}
@@ -167,7 +169,7 @@ export function Timeline({ events }) {
             <span className={`node ${tone}`}>{Icon && <Icon aria-hidden />}</span>
             <div className="t-head">
               <b>{evTitle(e)}</b>
-              {e.visibility === 'internal' && <span className="badge badge-outline" style={{ height: 20, fontSize: 11 }}>{t('Internal')}</span>}
+              {e.visibility === 'internal' && <span className="badge badge-outline" style={{ height: 20, fontSize: '0.7812rem' }}>{t('Internal')}</span>}
               <span className="t-meta">{dateTime(e.created_at)}{e.actor_name ? ` · ${e.actor_name}` : ''}</span>
             </div>
             {e.message && <div className="t-msg">{e.message}</div>}
@@ -253,7 +255,7 @@ export function FileDrop({ files, onChange, max = 4, maxBytes = 5 * 1024 * 1024,
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}>
         <UploadCloud aria-hidden />
-        <div style={{ fontWeight: 600, fontSize: 14 }}>{t('Drop photos here or click to browse')}</div>
+        <div style={{ fontWeight: 600, fontSize: '0.9375rem' }}>{t('Drop photos here or click to browse')}</div>
         <div className="muted small">Photos or PDF · up to {max} files · large photos are compressed automatically</div>
         <input ref={input} type="file" hidden multiple accept="image/*,application/pdf" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
       </div>

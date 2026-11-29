@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Check, LocateFixed, ArrowRight, Info, MapPin, Sparkles, PencilLine, RefreshCw, Users, AlertTriangle, ListChecks, Building2, Crosshair, X, ScanSearch, Navigation,
-  CircleCheck, CircleDashed, CircleAlert, Loader2, MinusCircle,
+  CircleCheck, CircleDashed, BrainCircuit, CircleAlert, Loader2, MinusCircle,
 } from 'lucide-react';
 import { resizeImage } from '../lib/image.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -398,7 +398,7 @@ export default function NewComplaint() {
         <div className="stack" style={{ justifyItems: 'center' }}>
           <div className="success-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></div>
           <div className="eyebrow">{t('Complaint received')}</div>
-          <h1 className="display" style={{ fontSize: 34 }}>{t('Thank you. Your report is on record.')}</h1>
+          <h1 className="display" style={{ fontSize: '2.375rem' }}>{t('Thank you. Your report is on record.')}</h1>
           <p className="muted">{t('Keep this reference. You will be notified at each step.')}</p>
           <div className="big-code">{done.code}</div>
           <CopyId code={done.code} />
@@ -444,7 +444,7 @@ export default function NewComplaint() {
         <div><h1>{t('Report a road or civic issue')}</h1><p>{t('Let the assistant fill the form from your words and photo, or fill it yourself.')}</p></div>
         <span className="spacer" />
         <div className="seg" role="tablist" aria-label={t('Reporting mode')}>
-          <button type="button" role="tab" aria-selected={mode === 'assist'} onClick={() => setMode('assist')}><Sparkles size={14} aria-hidden /> {t('AI-assisted')}</button>
+          <button type="button" role="tab" aria-selected={mode === 'assist'} onClick={() => setMode('assist')}><BrainCircuit size={14} aria-hidden /> {t('AI-assisted')}</button>
           <button type="button" role="tab" aria-selected={mode === 'form'} onClick={() => setMode('form')}><PencilLine size={14} aria-hidden /> {t('Manual form')}</button>
         </div>
       </div>
@@ -474,7 +474,7 @@ export default function NewComplaint() {
           {mode === 'assist' && d && edit && (
             <section className="card card-pad stack review">
               <div className="row wrap">
-                <h2 style={{ fontSize: 20 }}>{t('2 · Check the details the assistant filled in')}</h2>
+                <h2 style={{ fontSize: '1.3438rem' }}>{t('2 · Check the details the assistant filled in')}</h2>
                 <span className="spacer" />
                 <span className="badge badge-outline">{ai.engine === 'gemini' ? 'AI assistant' : ai.engine === 'claude' ? 'Backup AI assistant' : 'Basic rules (AI unavailable)'}</span>
               </div>
@@ -616,7 +616,7 @@ export default function NewComplaint() {
               <li>{t('Your name, description and photos are visible only to you and officials. The title, category, status and location may be shown to other citizens so they can confirm the problem.')}</li>
             </ul>
             {busy && files.length > 0 && !drafting && analysis.status !== 'loading' && <div className="progress" aria-label={t('Upload progress')}><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
-            {mode === 'assist' && !d && <Button variant="accent" size="lg" icon={Sparkles} loading={busy} onClick={() => understand()}>{t('Fill the form for me')}</Button>}
+            {mode === 'assist' && !d && <Button variant="accent" size="lg" icon={BrainCircuit} loading={busy} onClick={() => understand()}>{t('Fill the form for me')}</Button>}
             {mode === 'form' && <Button type="submit" form="complaint-form" variant="accent" size="lg" loading={busy} icon={Check}>{t('Submit complaint')}</Button>}
             {mode === 'assist' && d && <p className="small muted">{t('Check the details on the left, then press “Review and submit”.')}</p>}
           </section>

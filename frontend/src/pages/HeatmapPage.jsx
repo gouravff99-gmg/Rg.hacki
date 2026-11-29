@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { PerformanceMap } from '../components/PerformanceMap.jsx';
+import { DistrictCard } from './Rankings.jsx';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { FlaskConical, Database, Search, RotateCcw, Play, X, ChevronUp, ChevronDown, MapPin, Layers } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { useDebounced } from '../lib/hooks.js';
+import { useDebounced, useApi } from '../lib/hooks.js';
 import { t, locale } from '../lib/i18n.jsx';
 import { HeatLayer, HEAT_LEVELS } from '../lib/heatLayer.js';
 import { Button, Skeleton } from '../components/ui.jsx';
@@ -59,7 +62,7 @@ const TOUR = [
   { caption: 'Back to the state view. Use the filters to explore further.', act: (c) => c.reset() },
 ];
 
-export default function HeatmapPage() {
+function DensityHeatmap() {
   const [source, setSource] = useState('demo');
   const [data, setData] = useState({ status: 'loading' });
   const [districtsGeo, setDistrictsGeo] = useState(null);
@@ -112,8 +115,8 @@ export default function HeatmapPage() {
   // ---- map setup (once) ----
   useEffect(() => {
     const m = L.map(el.current, { zoomControl: true, scrollWheelZoom: true, minZoom: 6, maxZoom: 17, zoomSnap: 0.5, preferCanvas: true });
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a> · boundaries: KSRSAC', maxZoom: 19, subdomains: 'abcd',
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · boundaries: KSRSAC', maxZoom: 19, subdomains: 'abc',
     }).addTo(m);
     m.fitBounds([[11.5, 74.0], [18.5, 78.6]]);
     layers.current.heat = new HeatLayer([], { opacity: 0.78 }).addTo(m);
@@ -344,5 +347,55 @@ export default function HeatmapPage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** District performance as its own layer (its colours never mix with the complaint-density heat colours). */
+function PerformanceLayer({ initial }) {
+  const { data } = useApi('/public/districts/ranking', { interval: 60000 });
+  const [geo, setGeo] = useState(null);
+  const [state, setState] = useState('');
+  const [sel, setSel] = useState(initial || null);
+  useEffect(() => { api.get('/public/geo/districts').then(setGeo).catch(() => setGeo(false)); }, []);
+  const list = useMemo(() => (data ? data.districts.filter((d) => !state || d.state === state) : []), [data, state]);
+  const d = data?.districts.find((x) => x.district_name === sel);
+  if (!data || geo === null) return <Skeleton h={420} />;
+  return (
+    <div className="stack">
+      {data.synthetic && <div className="demo-label" role="note"><FlaskConical size={16} aria-hidden /><b>{t('DEMO DATA — SIMULATED RESULTS — NOT OFFICIAL GOVERNMENT STATISTICS')}</b></div>}
+      <div className="row wrap" style={{ gap: 8 }}>
+        <select className="select select-sm" style={{ maxWidth: 240 }} value={state} onChange={(e) => { setState(e.target.value); setSel(null); }} aria-label={t('State')}>
+          <option value="">{t('All states')}</option>{data.states.map((s) => <option key={s.state} value={s.state}>{t(s.state)}</option>)}
+        </select>
+        <select className="select select-sm" style={{ maxWidth: 260 }} value={sel || ''} onChange={(e) => setSel(e.target.value || null)} aria-label={t('District')}>
+          <option value="">{t('All districts')}</option>{list.map((x) => <option key={x.district_name} value={x.district_name}>{t(x.district_name)}</option>)}
+        </select>
+      </div>
+      <div className="rank-layout">
+        <PerformanceMap districts={list} geo={geo || null} selected={sel} onSelect={setSel} height={520} />
+        <div className="stack">
+          {d ? <DistrictCard d={d} data={data} actions={<Link className="btn btn-sm" to={`/app/rankings?district=${encodeURIComponent(d.district_name)}`}><Layers aria-hidden />{t('Show in the leaderboard')}</Link>} />
+            : <p className="small muted">{t('Select a district on the map or in the leaderboard to see its performance card.')}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function HeatmapPage() {
+  const [params, setParams] = useSearchParams();
+  const layer = params.get('layer') === 'performance' ? 'performance' : 'density';
+  const setLayer = (l) => { const n = new URLSearchParams(params); if (l === 'performance') n.set('layer', l); else { n.delete('layer'); n.delete('district'); } setParams(n, { replace: true }); };
+  return (
+    <>
+      <div className="row wrap layer-switch" style={{ gap: 8, marginBottom: 12 }}>
+        <span className="small muted">{t('Map layer')}</span>
+        <div className="seg" role="radiogroup" aria-label={t('Map layer')}>
+          <button type="button" role="radio" aria-checked={layer === 'density'} onClick={() => setLayer('density')}>{t('Complaint density')}</button>
+          <button type="button" role="radio" aria-checked={layer === 'performance'} onClick={() => setLayer('performance')}>{t('District performance')}</button>
+        </div>
+      </div>
+      {layer === 'performance' ? <PerformanceLayer initial={params.get('district')} /> : <DensityHeatmap />}
+    </>
   );
 }

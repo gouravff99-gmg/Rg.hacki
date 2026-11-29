@@ -7,7 +7,7 @@ import { db, now } from '../db.js';
 import { z } from 'zod';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { generateJson, geminiEnabled, AiUnavailable } from './gemini.js';
-import { getClaude, claudeModel, claudeVisionEnabled } from './claude.js';
+import { getClaude, claudeModel, claudeVisionEnabled, noteClaudeError } from './claude.js';
 import { recordSuccess, recordFailure } from './providers.js';
 import { retrieveDamageExamples, damageDefinition } from './rag.js';
 
@@ -130,9 +130,9 @@ export async function classifyRoadImage(buffer, mime, meta = {}) {
       try { out = await viaGemini(buffer, mime); attempts.push({ provider: 'gemini', ok: true }); }
       catch (e) { lastErr = e; attempts.push({ provider: 'gemini', ok: false, kind: e.kind || null }); }
     }
-    if (!out && claudeVisionEnabled()) {
+    if (!out && claudeVisionEnabled() && getClaude()) {
       try { out = await viaClaude(buffer, mime); recordSuccess('claude'); attempts.push({ provider: 'claude', ok: true }); }
-      catch (e) { recordFailure('claude', e); lastErr = lastErr || e; attempts.push({ provider: 'claude', ok: false, kind: e?.status ? `http_${e.status}` : 'error' }); }
+      catch (e) { recordFailure('claude', { ...e, message: noteClaudeError(e), status: e?.status }); lastErr = lastErr || e; attempts.push({ provider: 'claude', ok: false, kind: e?.status ? `http_${e.status}` : 'error' }); }
     }
     if (!out) {
       throw lastErr instanceof AiUnavailable ? lastErr : new AiUnavailable('Photo analysis is unavailable right now. Your photo is kept; choose the damage type yourself or try again.', 'unavailable');

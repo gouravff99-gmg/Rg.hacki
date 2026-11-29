@@ -17,7 +17,7 @@ import { DAMAGE_CATEGORIES, DAMAGE_LABEL } from './vision.js';
 import { evaluate, RULES } from './rules.js';
 import { recordSuccess, recordFailure } from './providers.js';
 
-import { getClaude, claudeModel, claudeEnabled, setClaudeForTests } from './claude.js';
+import { getClaude, claudeModel, claudeEnabled, setClaudeForTests, noteClaudeError } from './claude.js';
 
 export { claudeModel, claudeEnabled };
 export const aiEnabled = () => geminiEnabled() || claudeEnabled();
@@ -160,8 +160,9 @@ export async function draftComplaint(input, userId = null) {
       providerLog.push({ provider: 'claude', ok: true, model });
     } catch (e) {
       console.error('[civitrace] Claude drafting failed, using local drafter:', e?.status || '', e?.message);
-      recordFailure('claude', e);
-      providerLog.push({ provider: 'claude', ok: false, kind: e?.status ? `http_${e.status}` : 'error', error: String(e?.message).slice(0, 200) });
+      const why = noteClaudeError(e);
+      recordFailure('claude', { ...e, message: why, status: e?.status });
+      providerLog.push({ provider: 'claude', ok: false, kind: e?.status ? `http_${e.status}` : 'error', error: why });
       notice = 'The AI services were unavailable, so this draft was prepared by the local rule-based assistant.';
     }
   }

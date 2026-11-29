@@ -77,6 +77,14 @@ Python with `pypdf` is required for ingestion (`pip install pypdf`). Embeddings 
 
 Tests: `npm test --prefix backend` (25 tests incl. `test/workflow.test.js`, the full end-to-end flow, failure cases and escalation policy).
 
+## District Performance Rankings (public)
+
+- **Public page:** `/rankings`, no sign-in needed; also `/app/rankings` inside the app for every role. Data comes from `GET /api/public/districts/ranking` (read-only, aggregate figures only: an explicit allow-list in `ranking.js`) and boundaries from `GET /api/public/geo/districts`.
+- **Formula:** in `backend/src/services/ranking.js`, shared by the public page and admin analytics (`services/districtRanking.js`). SLA compliance 30%, resolution rate 25%, resolution speed 20%, pending complaints (not overdue) 15%, not reopened 10%. Each component is a 0-100 rate. Districts with fewer than 3 complaints are shown as "Insufficient data" and not ranked.
+- **Demo vs live:** the public page shows the labelled demo set (*DEMO DATA — SIMULATED RESULTS, NOT OFFICIAL GOVERNMENT STATISTICS.*) by default. That set is the Karnataka demo dataset plus 16 simulated districts in 8 other states; it is generated in memory and never written to the complaints table. Admins can switch the public page to live records in District analytics, and only once a district has enough complaints with a resolved outcome.
+- **Your district:** comes from a saved choice, then the signed-in citizen's latest complaint, then the browser location (only if permission was already granted). The nearest district is computed in the browser, so the location is never sent to the server. Manual selection always works.
+- **Map:** "District performance" is its own layer on the heatmap page, separate from complaint density. Karnataka districts use the official KSRSAC boundaries; other states are shown as points, because their boundaries are not bundled.
+
 ## Demo accounts
 
 | Role | Email | Password |

@@ -39,17 +39,6 @@ export function demoRecord(id) {
   return load()?.records.find((r) => r.complaint_id === id) || null;
 }
 
-/** Rows in the shape the district ranking expects. */
-export function demoRankingRows() {
-  const d = load();
-  if (!d) return null;
-  return d.records.map((r) => ({
-    district_id: r.district, district_name: r.district, status: r.complaint_status === 'Resolved' ? 'resolved' : 'in_progress',
-    created_at: r.reported_date, resolved_at: r.resolved_date, due_at: r.sla_due_date, confirmations: 0, reopened_count: r.reopened_count,
-    critical: r.severity === 'Critical',
-  }));
-}
-
 /** Official boundary layers (processed from KSRSAC), or null if the geo folder is missing. */
 export function geoFile(layer) {
   const f = path.join(GEO, layer === 'taluks' ? 'karnataka_taluks.geojson' : 'karnataka_districts.geojson');

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, RotateCcw, Check, Mic, Square, X, SwitchCamera } from 'lucide-react';
 import { Button, Modal } from './ui.jsx';
-import { useSpeech } from '../lib/device.js';
+import { useSpeech, useRecorder, speechSupported, isBrave } from '../lib/device.js';
+import { api } from '../lib/api.js';
 
 import { t } from '../lib/i18n.jsx';
 /** Live camera capture → JPEG File flagged with civSource = 'camera'. Stops the camera on close. */
@@ -67,22 +68,61 @@ export function CameraCapture({ open, onClose, onCapture }) {
 }
 
 /** Microphone button + live transcript. Appends recognized text via onText; never submits anything. */
+/**
+ * Voice input. Uses the browser's live speech recognition where it works (Chrome, Edge, Safari). Where it does not
+ * (Brave ships the API without a speech service; Firefox has none) or it fails, it records audio with MediaRecorder
+ * and transcribes it on the server. Recognised text is appended for the citizen to review; nothing is submitted.
+ */
 export function VoiceInput({ lang, langLabel, onText, onDiscard }) {
   const s = useSpeech({ lang, onFinal: onText });
-  if (!s.supported) return <span className="small muted">{t('Voice input isn’t available in this browser (try Chrome or Edge).')}</span>;
+  const [mode, setMode] = useState(() => (speechSupported() && !isBrave() ? 'live' : 'record'));
+  const [busy, setBusy] = useState(false);
+  const r = useRecorder({
+    maxSeconds: 60,
+    onDone: async (blob) => {
+      setBusy(true);
+      try {
+        const fd = new FormData();
+        fd.append('audio', blob, 'voice'); fd.append('language', (lang || 'en').slice(0, 2));
+        const out = await api.upload('/complaints/transcribe', fd);
+        if (out.transcript) onText(out.transcript); else r.setError(t('No speech was recognised. Try again closer to the microphone.'));
+      } catch (x) { r.setError(x.message); } finally { setBusy(false); }
+    },
+  });
+  // The live service failed for a reason recording can fix (e.g. Brave's "network" error): switch over.
+  useEffect(() => { if (mode === 'live' && s.errorCode && ['network', 'service-not-allowed', 'language-not-supported'].includes(s.errorCode) && r.supported) setMode('record'); }, [s.errorCode]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (mode === 'record' && !r.supported) return <span className="small muted">{t('Voice input isn’t available in this browser (try Chrome or Edge).')}</span>;
+  if (mode === 'record') {
+    return (
+      <div className="voice">
+        {r.state !== 'recording' ? (
+          <Button size="sm" icon={busy ? undefined : Mic} loading={busy} onClick={r.start} disabled={busy}>{busy ? t('Transcribing…') : t('Record voice ({l})', { l: langLabel })}</Button>
+        ) : (
+          <>
+            <span className="rec-dot" aria-hidden /> <span className="small mono" role="status">{t('Recording')} · {String(Math.floor(r.seconds / 60)).padStart(1, '0')}:{String(r.seconds % 60).padStart(2, '0')} / 1:00</span>
+            <Button size="sm" icon={Square} onClick={r.stop}>{t('Stop and transcribe')}</Button>
+            <Button size="sm" variant="ghost" icon={X} onClick={r.cancel}>{t('Cancel')}</Button>
+          </>
+        )}
+        {isBrave() && r.state === 'idle' && !busy && !r.error && <span className="small muted">{t('Brave: your recording is transcribed on our server, then shown here for you to check.')}</span>}
+        {r.error && <span className="small" role="alert" style={{ color: 'var(--critical)' }}>{r.error}</span>}
+      </div>
+    );
+  }
   return (
     <div className="voice">
       {!s.listening ? (
-        <Button size="sm" icon={Mic} onClick={s.start}>Speak ({langLabel})</Button>
+        <Button size="sm" icon={Mic} onClick={s.start}>{t('Speak ({l})', { l: langLabel })}</Button>
       ) : (
         <>
-          <span className="rec-dot" aria-hidden /> <span className="small" role="status">Listening in {langLabel}…</span>
+          <span className="rec-dot" aria-hidden /> <span className="small" role="status">{t('Listening in {l}…', { l: langLabel })}</span>
           <Button size="sm" icon={Square} onClick={s.stop}>{t('Stop')}</Button>
           <Button size="sm" variant="ghost" icon={X} onClick={() => onDiscard(s.cancel())}>{t('Cancel')}</Button>
         </>
       )}
       {s.interim && <span className="small muted interim">“{s.interim}”</span>}
       {s.error && <span className="small" role="alert" style={{ color: 'var(--critical)' }}>{s.error}</span>}
+      {r.supported && !s.listening && <Button size="sm" variant="ghost" onClick={() => setMode('record')}>{t('Record instead')}</Button>}
     </div>
   );
 }

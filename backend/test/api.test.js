@@ -7,7 +7,8 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'civitrace-test-'));
 process.env.DATA_DIR = dir;
 process.env.JWT_SECRET = 'test-secret';
-delete process.env.ANTHROPIC_API_KEY;
+process.env.FORENSICS = 'off'; // image authenticity has its own test file
+process.env.ANTHROPIC_API_KEY = ''; // never call the real API from tests (an empty value also stops .env from supplying one)
 process.env.GEMINI_API_KEY = '';
 process.env.GEMINI_MODEL = '';
 // Small road-damage dataset fixture (same layout as the prepared RDD2022 folder).

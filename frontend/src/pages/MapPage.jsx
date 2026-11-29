@@ -141,7 +141,7 @@ export default function MapPage() {
                       <i style={{ width: 9, height: 9, borderRadius: '50%', background: catColor(c.category_slug), flex: 'none' }} aria-hidden />
                       <span className="code-pill">{c.code}</span>{c.is_demo ? <DemoBadge /> : null}<span className="spacer" /><StatusBadge status={c.status} />
                     </div>
-                    <div style={{ fontWeight: 600, fontSize: 14, marginTop: 4 }}>{c.title}</div>
+                    <div style={{ fontWeight: 600, fontSize: '0.9375rem', marginTop: 4 }}>{c.title}</div>
                     <div className="small muted">{c.address} · {ago(c.created_at)}{c.confirmations ? ` · ${c.confirmations} still broken` : ''}</div>
                     {selected === c.code && <Link to={`/app/complaints/${c.code}`} className="small" style={{ fontWeight: 600, color: 'var(--accent-ink)' }}>{t('Open complaint →')}</Link>}
                   </button>
@@ -153,7 +153,7 @@ export default function MapPage() {
                       <i style={{ width: 9, height: 9, borderRadius: '50%', border: `2px solid ${catColor(c.category_slug)}`, flex: 'none' }} aria-hidden />
                       <span className="code-pill">{c.code}</span><span className="spacer" /><StatusBadge status={c.status} />
                     </div>
-                    <div style={{ fontWeight: 600, fontSize: 14, marginTop: 4 }}>{c.title}</div>
+                    <div style={{ fontWeight: 600, fontSize: '0.9375rem', marginTop: 4 }}>{c.title}</div>
                     <div className="small muted">{c.category_name} · {c.address} · reported {ago(c.created_at)}</div>
                     <div className="row" style={{ marginTop: 6 }}>
                       <span className="small"><Users size={13} aria-hidden style={{ verticalAlign: -2 }} /> {c.confirmations} still broken{c.last_confirmed_at ? ` · last ${ago(c.last_confirmed_at)}` : ''}</span>

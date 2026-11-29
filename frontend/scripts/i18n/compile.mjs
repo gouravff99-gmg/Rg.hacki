@@ -5,17 +5,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const keys = JSON.parse(fs.readFileSync(path.join(dir, 'keys.json'), 'utf8'));
+// Key groups: keys.json <-> {lang}_*.txt, keys_2.json <-> v2_{lang}_*.txt. New strings go in a new group, so existing
+// translation files never need renumbering.
+const GROUPS = [['keys.json', ''], ['keys_2.json', 'v2_']].filter(([f]) => fs.existsSync(path.join(dir, f)))
+  .map(([f, prefix]) => ({ keys: JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')), prefix }));
+const keys = GROUPS.flatMap((g) => g.keys);
 const out = path.join(dir, '..', '..', 'src', 'lib', 'locales');
 let problems = 0;
 for (const lang of ['kn', 'hi']) {
   const dict = {};
-  for (const f of fs.readdirSync(dir).filter((x) => x.startsWith(`${lang}_`) && x.endsWith('.txt')).sort()) {
+  for (const g of GROUPS) for (const f of fs.readdirSync(dir).filter((x) => x.startsWith(`${g.prefix}${lang}_`) && x.endsWith('.txt')).sort()) {
     for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/)) {
       if (!line.trim()) continue;
       const tab = line.indexOf('\t');
       const i = Number(line.slice(0, tab)), text = line.slice(tab + 1).trim();
-      const key = keys[i];
+      const key = g.keys[i];
       if (key === undefined || !text) { console.error(`${lang} ${f}: bad line "${line.slice(0, 60)}"`); problems++; continue; }
       const ph = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
       if (ph(key) !== ph(text)) { console.error(`${lang}: placeholder mismatch for "${key}" -> "${text}"`); problems++; }

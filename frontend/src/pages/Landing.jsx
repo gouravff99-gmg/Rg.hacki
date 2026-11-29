@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { ArrowRight, Camera, Route as RouteIcon, ShieldCheck, Copy, Timer, Map, BellRing, BarChart3, Lock } from 'lucide-react';
+import { ArrowRight, Camera, Route as RouteIcon, ShieldCheck, Copy, Timer, Map, BellRing, BarChart3, Lock, Trophy } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { Brand } from '../components/Shell.jsx';
@@ -29,6 +29,7 @@ export default function Landing() {
         <span className="spacer" />
         <a className="link" href="#how">{t('How it works')}</a>
         <a className="link" href="#accountability">{t('Accountability')}</a>
+        <Link className="link" to="/rankings">{t('District rankings')}</Link>
         <LanguageSwitcher compact />
         {user ? <Link to="/app" className="btn btn-sm">{t('Open dashboard')}</Link> : <Link to="/login" className="btn btn-sm">{t('Sign in')}</Link>}
         <Link to={user ? '/app/complaints/new' : '/register'} className="btn btn-sm btn-accent">{t('Report an issue')}</Link>
@@ -41,6 +42,7 @@ export default function Landing() {
           <p className="lede">{t('CIVITRACE connects citizens, administrators and municipal departments on one accountable workflow: report a pothole, a dark streetlight or a leaking main, and follow every action until there is proof it was fixed.')}</p>
           <div className="row wrap" style={{ marginTop: 32, gap: 12 }}>
             <Link to={go} className="btn btn-lg btn-accent">{t('Report a civic issue')} <ArrowRight className="nudge" aria-hidden /></Link>
+            <Link to="/rankings" className="btn btn-lg"><Trophy aria-hidden />{t('District Performance Rankings')}</Link>
             <Link to="/login" className="btn btn-lg">{t('Official sign in')}</Link>
           </div>
           {stats && stats.total > 0 && (
@@ -60,7 +62,7 @@ export default function Landing() {
               <div className="row wrap" style={{ gap: 10 }}>
                 <span className="code-pill">{t('CIV-2026-000148')}</span><StatusBadge status="in_progress" /><Priority value="high" />
               </div>
-              <h3 style={{ fontSize: 20 }}>{t('Deep pothole outside the bus stop')}</h3>
+              <h3 style={{ fontSize: '1.3438rem' }}>{t('Deep pothole outside the bus stop')}</h3>
               <Progress status="in_progress" />
               <hr className="divider" style={{ margin: '4px 0' }} />
               <Timeline events={EXAMPLE_EVENTS} />

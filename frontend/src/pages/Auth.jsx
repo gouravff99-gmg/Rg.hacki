@@ -6,6 +6,7 @@ import { Brand } from '../components/Shell.jsx';
 import { Button, Field } from '../components/ui.jsx';
 
 import { t, LanguageSwitcher } from '../lib/i18n.jsx';
+import { TextSize } from '../components/TextSize.jsx';
 // DEMO credentials for the seeded demo environment only (documented in README). Not real accounts.
 const DEMO = {
   citizen: [{ label: 'Citizen', who: 'Asha Rao', email: 'citizen@civitrace.demo', password: 'Citizen@2026', icon: UserRound }],
@@ -47,10 +48,10 @@ export function Login() {
       <Art />
       <div className="auth-form">
         <form onSubmit={submit} className="stack page-enter" noValidate>
-          <div className="row" style={{ justifyContent: 'flex-end' }}><LanguageSwitcher compact /></div>
+          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}><TextSize /><LanguageSwitcher compact /></div>
           <div>
             <div className="eyebrow">{t('Welcome back')}</div>
-            <h1 className="display" style={{ fontSize: 40, marginTop: 6 }}>{t('Sign in')}</h1>
+            <h1 className="display" style={{ fontSize: '2.5rem', marginTop: 6 }}>{t('Sign in')}</h1>
           </div>
           <div className="seg" role="radiogroup" aria-label={t('Sign in as')}>
             {ROLES.map(([k, label, Icon]) => <button key={k} type="button" role="radio" aria-checked={role === k} onClick={() => { setRole(k); setErr(''); }}><Icon size={14} aria-hidden /> {t(label)}</button>)}
@@ -106,10 +107,10 @@ export function Register() {
       <Art />
       <div className="auth-form">
         <form onSubmit={submit} className="stack page-enter" noValidate>
-          <div className="row" style={{ justifyContent: 'flex-end' }}><LanguageSwitcher compact /></div>
+          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}><TextSize /><LanguageSwitcher compact /></div>
           <div>
             <div className="eyebrow">{t('Citizen account')}</div>
-            <h1 className="display" style={{ fontSize: 40, marginTop: 6 }}>{t('Create your account')}</h1>
+            <h1 className="display" style={{ fontSize: '2.5rem', marginTop: 6 }}>{t('Create your account')}</h1>
           </div>
           <Field label={t('Full name')} htmlFor="name" error={errs.name}><input className="input" autoComplete="name" {...bind('name')} /></Field>
           <Field label={t('Email')} htmlFor="email" error={errs.email}><input className="input" type="email" autoComplete="email" {...bind('email')} /></Field>

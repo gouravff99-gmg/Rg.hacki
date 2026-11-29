@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, ListChecks, PlusCircle, Map, Bell, UserRound, LogOut, Copy as CopyIcon, Settings2, Menu, ChevronRight, Trophy, BookOpen, Flame,
+  LayoutDashboard, ListChecks, PlusCircle, Map, Bell, UserRound, LogOut, Copy as CopyIcon, Settings2, Menu, ChevronRight, Trophy, BookOpen, Flame, ShieldAlert, ChartNoAxesCombined,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi } from '../lib/hooks.js';
@@ -9,6 +9,7 @@ import { ROLE, initials } from '../lib/format.js';
 import { Button } from './ui.jsx';
 
 import { t, LanguageSwitcher } from '../lib/i18n.jsx';
+import { TextSize } from './TextSize.jsx';
 export function Brand({ to = '/' }) {
   return (
     <Link to={to} className="brand" aria-label={t('JAN SUVIDHA home')}>
@@ -25,8 +26,10 @@ function navFor(role, dupCount) {
       { to: '/app/complaints', label: 'Complaints', icon: ListChecks },
       { to: '/app/map', label: 'Map', icon: Map },
       { to: '/app/duplicates', label: 'Duplicate review', icon: CopyIcon, count: dupCount },
+      { to: '/app/image-reviews', label: 'Image review', icon: ShieldAlert },
       { to: '/app/heatmap', label: 'Karnataka heatmap', icon: Flame },
-      { to: '/app/districts', label: 'District performance', icon: Trophy },
+      { to: '/app/rankings', label: 'District rankings', icon: Trophy },
+      { to: '/app/districts', label: 'District analytics', icon: ChartNoAxesCombined },
     ] },
     { group: 'Configuration', items: [{ to: '/app/settings', label: 'Departments & SLA', icon: Settings2 }, { to: '/app/knowledge', label: 'Knowledge base & AI', icon: BookOpen }] },
   ];
@@ -42,6 +45,7 @@ function navFor(role, dupCount) {
       { to: '/app/complaints', label: 'Assigned complaints', icon: ListChecks },
       { to: '/app/map', label: 'Map', icon: Map },
       { to: '/app/heatmap', label: 'Karnataka heatmap', icon: Flame },
+      { to: '/app/rankings', label: 'District rankings', icon: Trophy },
     ] },
   ];
   return [
@@ -51,11 +55,12 @@ function navFor(role, dupCount) {
       { to: '/app/complaints', label: 'My complaints', icon: ListChecks, end: true },
       { to: '/app/map', label: 'Map', icon: Map },
       { to: '/app/heatmap', label: 'Road issue heatmap', icon: Flame },
+      { to: '/app/rankings', label: 'District rankings', icon: Trophy },
     ] },
   ];
 }
 
-const CRUMBS = { complaints: 'Complaints', new: 'Report an issue', map: 'Map', heatmap: 'Karnataka heatmap', knowledge: 'Knowledge base & AI', duplicates: 'Duplicate review', districts: 'District performance', settings: 'Departments & SLA', notifications: 'Notifications', profile: 'Profile' };
+const CRUMBS = { complaints: 'Complaints', new: 'Report an issue', map: 'Map', heatmap: 'Karnataka heatmap', knowledge: 'Knowledge base & AI', duplicates: 'Duplicate review', districts: 'District analytics', rankings: 'District rankings', district: 'District', 'image-reviews': 'Image review', settings: 'Departments & SLA', notifications: 'Notifications', profile: 'Profile' };
 
 export default function Shell() {
   const { user, logout } = useAuth();
@@ -77,15 +82,15 @@ export default function Shell() {
             <div key={g.group}>
               <div className="nav-label">{t(g.group)}</div>
               {g.items.map((i) => (
-                <NavLink key={i.to} to={i.to} end={i.end}>
+                <NavLink key={i.to} to={i.to} end={i.end} viewTransition>
                   <i.icon aria-hidden />{t(i.label)}{i.count ? <span className="count">{i.count}</span> : null}
                 </NavLink>
               ))}
             </div>
           ))}
           <div className="nav-label">{t('Account')}</div>
-          <NavLink to="/app/notifications"><Bell aria-hidden />Notifications{unread ? <span className="count">{unread}</span> : null}</NavLink>
-          <NavLink to="/app/profile"><UserRound aria-hidden />{t('Profile')}</NavLink>
+          <NavLink to="/app/notifications" viewTransition><Bell aria-hidden />{t('Notifications')}{unread ? <span className="count">{unread}</span> : null}</NavLink>
+          <NavLink to="/app/profile" viewTransition><UserRound aria-hidden />{t('Profile')}</NavLink>
         </nav>
         <div className="sidebar-foot">
           <span className="avatar" aria-hidden>{user.avatar_url ? <img src={user.avatar_url} alt="" /> : initials(user.name)}</span>
@@ -107,7 +112,8 @@ export default function Shell() {
             ))}
           </nav>
           <span className="spacer" />
-          {user.role === 'citizen' && <Link to="/app/complaints/new" className="btn btn-accent btn-sm"><PlusCircle aria-hidden />{t('Report issue')}</Link>}
+          {user.role === 'citizen' && <Link to="/app/complaints/new" className="btn btn-accent btn-sm report-cta"><PlusCircle aria-hidden /><span>{t('Report issue')}</span></Link>}
+          <TextSize />
           <LanguageSwitcher compact />
           <Link to="/app/notifications" className="btn btn-ghost btn-icon bell" aria-label={`Notifications, ${unread} unread`}>
             <Bell aria-hidden />{unread > 0 && <span className="pip">{unread > 9 ? '9+' : unread}</span>}

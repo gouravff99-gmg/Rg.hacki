@@ -333,6 +333,13 @@ CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    -- General application settings (e.g. which source the public district ranking shows).
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_by INTEGER,
+      updated_at TEXT NOT NULL
+    );
   `);
   const insertLevel = db.prepare('INSERT OR IGNORE INTO escalation_config (level, when_window_used, label, notify, updated_at) VALUES (?, ?, ?, ?, ?)');
   for (const l of defaults.levels) insertLevel.run(l.level, l.when_window_used, l.label, JSON.stringify(l.notify), seededAt);

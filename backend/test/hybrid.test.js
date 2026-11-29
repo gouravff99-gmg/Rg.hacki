@@ -10,12 +10,13 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'civitrace-hybrid-'));
 process.env.DATA_DIR = dir;
 process.env.JWT_SECRET = 'test-secret';
+process.env.FORENSICS = 'off'; // image authenticity has its own test file
 process.env.DATASET_DIR = path.join(dir, 'no-dataset');
 process.env.GEMINI_API_KEY = '';
 process.env.GEMINI_MODEL = '';
 process.env.KB_MIN_SCORE = '0.2'; // the hashed bag-of-words stub gives lower cosines than real embeddings
 process.env.KB_BACKOFF_MS = '1';
-delete process.env.ANTHROPIC_API_KEY;
+process.env.ANTHROPIC_API_KEY = ''; // never call the real API from tests (an empty value also stops .env from supplying one)
 
 /** Minimal valid PDF with one Helvetica text page per entry (lines = array of strings). */
 function makePdf(pages) {
@@ -162,7 +163,9 @@ test('knowledge base: rg-folder import, page-level chunks, duplicates, versions,
   assert.equal((await admin.post(`/admin/kb/documents/${irc.id}/reindex`, { reembed: true })).status, 202);
   await m.kb.ingestionIdle();
   const after = (await admin.get('/admin/kb/documents')).data.documents.find((d) => d.id === irc.id);
-  assert.equal(after.status, 'requires_review'); assert.equal(after.embedded_count, 0); assert.match(after.error, /Embeddings incomplete/);
+  assert.equal(after.status, 'requires_review'); assert.equal(after.embedded_count, 0);
+  assert.equal(after.display_state, 'REQUIRES_REVIEW'); assert.equal(after.failed_embeddings, 3); assert.equal(after.pending_embeddings, 3);
+  assert.match(after.embedding_error, /rejected/, 'a permanent error stops at once and is reported');
   m.gemini.setEmbedForTests(null);
   process.env.GEMINI_API_KEY = '';
   const kw = (await admin.get('/admin/kb/search?q=crack%20sealing%20bitumen')).data;
@@ -291,7 +294,7 @@ test('failure handling: quota/auth/timeout/invalid JSON -> Claude Haiku -> rules
   const st = (await admin.get('/admin/ai-status')).data;
   assert.equal(st.primary.status, 'degraded'); assert.ok(st.primary.quota_errors >= 1);
   assert.equal(st.secondary.status, 'degraded'); assert.ok(st.secondary.successes >= 4);
-  assert.equal(st.secondary.model, 'claude-haiku-5-5'); assert.equal(st.secondary.image_analysis, false);
+  assert.equal(st.secondary.model, 'claude-haiku-5-5'); assert.equal(st.secondary.image_analysis, true, 'Claude is the photo-analysis fallback');
   assert.ok(!JSON.stringify(st).includes('test-key'));
   geminiError = null; claudeFails = false;
 
@@ -356,4 +359,73 @@ test('resolution verification: citizen sees resolution and can reopen (Still Bro
   const stranger = await register();
   await stranger.post(`/complaints/${code}/confirm`, {});
   assert.equal((await admin.get(`/complaints/${code}`)).data.status, 'resolved');
+});
+
+test('indexing pipeline: OCR for scanned pages, per-page records, daily vs per-minute quota, retry embeddings', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const admin = await login('admin@civitrace.demo', 'Admin@2026');
+  // A real "scanned" PDF: an image of text (no text layer), made with Pillow.
+  const scanned = path.join(dir, 'scanned.pdf');
+  try {
+    execFileSync(process.env.PYTHON || 'python', ['-I', '-c', `
+from PIL import Image, ImageDraw, ImageFont
+img = Image.new('L', (1700, 600), 255); d = ImageDraw.Draw(img)
+try: f = ImageFont.truetype('arial.ttf', 44)
+except Exception: f = ImageFont.load_default()
+for i, line in enumerate(['Pothole patching procedure for bituminous roads.', 'Cut the damaged area, clean it and apply tack coat.', 'Fill with premix and compact the patch thoroughly.']):
+    d.text((60, 80 + i * 120), line, fill=0, font=f)
+img.save(r'${scanned}', 'PDF', resolution=150)`]);
+  } catch { t.skip('Pillow not available'); return; }
+  const tess = fs.existsSync('C:/Program Files/Tesseract-OCR/tesseract.exe') || /tesseract/i.test(process.env.TESSERACT_CMD || '') ? 'True' : 'False';
+
+  const up = await admin.post('/admin/kb/documents', (() => { const f = form({ title: 'Scanned maintenance note' }); f.append('file', new Blob([fs.readFileSync(scanned)]), 'scanned.pdf'); return f; })());
+  assert.equal(up.status, 202);
+  await m.kb.ingestionIdle();
+  const doc = (await admin.get('/admin/kb/documents')).data.documents.find((d) => d.title === 'Scanned maintenance note');
+  const pages = (await admin.get(`/admin/kb/documents/${doc.id}/pages`)).data;
+  assert.equal(pages.length, 1);
+  if (tess === 'True') {
+    assert.equal(pages[0].method, 'ocr', JSON.stringify(pages[0])); assert.ok(pages[0].ocr_confidence >= 55);
+    assert.equal(doc.ocr_pages, 1); assert.equal(doc.failed_pages, 0); assert.equal(doc.display_state, 'INDEXED');
+    assert.match((await admin.get(`/admin/kb/documents/${doc.id}/pages?page=1`)).data.text, /premix/i);
+    const hit = (await admin.get('/admin/kb/search?q=premix%20compact%20patch')).data.retrieved_documents.find((x) => x.document_title === 'Scanned maintenance note');
+    assert.ok(hit && hit.page_number === 1, 'OCR text is searchable with its page number');
+  } else {
+    assert.equal(pages[0].method, 'none'); assert.match(pages[0].error, /OCR unavailable/); assert.equal(doc.display_state, 'FAILED');
+  }
+
+  // Embeddings: a DAILY quota stops at once (no pointless retries); a per-minute limit is retried and completes.
+  const text = makePdf([['Shoulder repair. Fill eroded shoulders with gravel and compact to the edge.', 'Inspect after the monsoon.'], ['Drain cleaning before the rains keeps water off the carriageway.', 'Remove silt from side drains.']]);
+  let calls = 0;
+  m.gemini.setEmbedForTests(async () => { calls++; throw Object.assign(new m.gemini.AiUnavailable('quota', 'quota'), { quotaScope: 'day' }); });
+  await admin.post('/admin/kb/documents', (() => { const f = form({ title: 'Quota test note' }); f.append('file', new Blob([text]), 'quota.pdf'); return f; })());
+  await m.kb.ingestionIdle();
+  let q = (await admin.get('/admin/kb/documents')).data.documents.find((d) => d.title === 'Quota test note');
+  assert.equal(calls, 1, 'daily quota: no retries'); assert.equal(q.display_state, 'REQUIRES_REVIEW'); assert.equal(q.pending_embeddings, 2);
+  assert.match(q.embedding_error, /Daily embedding quota/);
+  let n = 0;
+  m.gemini.setEmbedForTests(async (texts) => { if (n++ === 0) throw Object.assign(new m.gemini.AiUnavailable('rate', 'quota'), { quotaScope: 'minute', retryAfterMs: 1 }); return fakeEmbed(texts); });
+  assert.equal((await admin.post(`/admin/kb/documents/${q.id}/retry-embeddings`, {})).status, 202);
+  await m.kb.ingestionIdle();
+  q = (await admin.get('/admin/kb/documents')).data.documents.find((d) => d.id === q.id);
+  assert.equal(n, 2, 'per-minute limit retried once'); assert.equal(q.display_state, 'INDEXED'); assert.equal(q.embedded_count, 2); assert.equal(q.embedding_error, null);
+  m.gemini.setEmbedForTests(fakeEmbed);
+});
+
+test('indexing lease: a document being processed by another process is not processed twice; stalled jobs resume', async () => {
+  const admin = await login('admin@civitrace.demo', 'Admin@2026');
+  const doc = (await admin.get('/admin/kb/documents')).data.documents.find((d) => d.title === 'Quota test note');
+  const set = (status, updatedAt) => m.db.db.prepare('UPDATE kb_documents SET status = ?, stage = ?, updated_at = ? WHERE id = ?').run(status, 'extracting', updatedAt, doc.id);
+  // Another process is actively extracting it (fresh heartbeat): our re-index must not start a second extraction.
+  set('processing', new Date().toISOString());
+  await admin.post(`/admin/kb/documents/${doc.id}/reindex`, {});
+  await m.kb.ingestionIdle();
+  assert.equal(m.db.db.prepare('SELECT stage FROM kb_documents WHERE id = ?').get(doc.id).stage, 'extracting', 'left to the other process');
+  assert.equal(m.kb.resumeIngestion(), 0, 'startup does not resume a live job');
+  // The other process died (no progress for > 10 minutes): startup resumes and finishes it.
+  set('processing', new Date(Date.now() - 11 * 60e3).toISOString());
+  assert.equal(m.kb.resumeIngestion(), 1);
+  await m.kb.ingestionIdle();
+  const after = (await admin.get('/admin/kb/documents')).data.documents.find((d) => d.id === doc.id);
+  assert.equal(after.display_state, 'INDEXED');
 });

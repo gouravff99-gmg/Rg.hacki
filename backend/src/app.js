@@ -9,6 +9,7 @@ import { uploadErrors } from './uploads.js';
 import authRoutes, { avatars } from './routes/auth.js';
 import complaintRoutes, { attachments } from './routes/complaints.js';
 import adminRoutes from './routes/admin.js';
+import { publicRoutes } from './routes/public.js';
 
 export function createApp() {
   const app = express();
@@ -21,8 +22,19 @@ export function createApp() {
     res.setHeader('X-Frame-Options', 'DENY');
     next();
   });
+  // General API rate limit per client IP (fixed 1-minute window, in memory). Specific endpoints add stricter limits.
+  const limit = Number(process.env.RATE_LIMIT_PER_MIN || 600);
+  const hits = new Map();
+  app.use('/api', (req, res, next) => {
+    const t = Date.now(), key = req.ip;
+    const w = hits.get(key);
+    if (!w || t - w.start > 60e3) { hits.set(key, { start: t, n: 1 }); if (hits.size > 10000) hits.clear(); return next(); }
+    if (++w.n > limit) { res.setHeader('Retry-After', String(Math.ceil((w.start + 60e3 - t) / 1000))); return res.status(429).json({ error: 'Too many requests. Please slow down and try again in a minute.' }); }
+    next();
+  });
   app.use('/api', authenticate);
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.use('/api/public', publicRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/complaints', complaintRoutes);
   app.use('/api/attachments', attachments);

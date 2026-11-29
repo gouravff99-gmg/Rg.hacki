@@ -2,20 +2,45 @@
 
 export const MIN_COMPLAINTS = 3; // districts with fewer eligible complaints are listed but not ranked
 export const SPEED_CEILING_HOURS = 336; // 14 days: median resolution at/above this scores 0 for speed
-export const WEIGHTS = { resolution_rate: 0.25, sla_compliance: 0.25, overdue_free: 0.20, speed: 0.10, unconfirmed: 0.10, reopen_free: 0.10 };
+// Weights from the published methodology (JAN SUVIDHA district rankings). Every component is a 0-100 rate where higher is better.
+export const WEIGHTS = { sla_compliance: 0.30, resolution_rate: 0.25, speed: 0.20, pending_performance: 0.15, reopen_free: 0.10 };
+export const COMPONENT_LABELS = {
+  sla_compliance: 'SLA compliance', resolution_rate: 'Resolution rate', speed: 'Resolution speed', pending_performance: 'Pending complaints', reopen_free: 'Not reopened',
+};
+// Score bands shared by the leaderboard and the map (the frontend uses the same thresholds from the API response).
+export const BANDS = [
+  { key: 'excellent', label: 'Excellent', min: 80 }, { key: 'good', label: 'Good', min: 72 },
+  { key: 'moderate', label: 'Moderate', min: 64 }, { key: 'needs_improvement', label: 'Needs improvement', min: 0 },
+];
+export const bandOf = (score) => (score === null || score === undefined ? null : BANDS.find((b) => score >= b.min).key);
 
 export const METHODOLOGY = [
-  `Only non-rejected complaints count. Districts with fewer than ${MIN_COMPLAINTS} are shown but not ranked.`,
-  'Resolution rate = resolved ÷ complaints.',
-  'SLA compliance = resolved within the SLA deadline ÷ resolved.',
-  'Overdue rate = open complaints past their deadline ÷ complaints.',
-  'Citizen-confirmed unresolved rate = open complaints with at least one "still broken" confirmation ÷ complaints.',
-  'Reopened rate = complaints the citizen reopened as "still broken" after resolution ÷ complaints (a fix that did not hold).',
-  `Speed = 1 − median resolution hours ÷ ${SPEED_CEILING_HOURS} (floored at 0).`,
-  `Score (0–100) = ${WEIGHTS.resolution_rate * 100}% resolution rate + ${WEIGHTS.sla_compliance * 100}% SLA compliance + ${WEIGHTS.overdue_free * 100}% (1 − overdue rate) + ${WEIGHTS.speed * 100}% speed + ${WEIGHTS.unconfirmed * 100}% (1 − confirmed-unresolved rate) + ${WEIGHTS.reopen_free * 100}% (1 − reopened rate). Each district's breakdown shows the points from every component.`,
-  'Every component is a rate, so a district is not penalised for receiving more complaints. Missing components (e.g. no resolved complaints yet) count as 0.',
-  'Trend = SLA compliance of complaints resolved in the last 30 days minus the previous 30 days (percentage points).',
+  `Only non-rejected complaints count. Districts with fewer than ${MIN_COMPLAINTS} complaints in the period are shown as "Insufficient data" and are not ranked.`,
+  'SLA compliance (30%) = complaints resolved within their SLA deadline ÷ complaints resolved.',
+  'Resolution rate (25%) = complaints resolved ÷ complaints received.',
+  `Resolution speed (20%) = 1 − median resolution time ÷ ${SPEED_CEILING_HOURS / 24} days (a median of ${SPEED_CEILING_HOURS / 24} days or more scores 0).`,
+  'Pending complaints (15%) = 1 − open complaints already past their SLA deadline ÷ complaints received.',
+  'Not reopened (10%) = 1 − complaints reopened by the citizen after "resolution" ÷ complaints received.',
+  'Overall score (0–100) = the weighted sum of the five components, each on a 0–100 scale. Higher is better.',
+  'Every component is a rate, so a district is not rewarded or penalised for its population or the number of complaints it receives. A component with no data (e.g. nothing resolved yet) counts as 0.',
+  'Performance bands (map and leaderboard): Excellent 80+, Good 72–79.9, Moderate 64–71.9, Needs improvement below 64.',
+  'Trend = change in SLA compliance between complaints resolved in the last 30 days and the 30 days before (percentage points).',
 ];
+
+/**
+ * The scoring formula, shared by complaint-level data (live) and district-level data (demo). Rates are 0..1;
+ * returns the 0-100 score, each component's 0-100 value, and the points each one contributes.
+ */
+export function scoreFromMetrics({ sla_compliance, resolution_rate, median_resolution_hours, overdue_rate, reopened_rate }) {
+  const speed = median_resolution_hours === null || median_resolution_hours === undefined ? 0 : Math.max(0, 1 - median_resolution_hours / SPEED_CEILING_HOURS);
+  const components = { sla_compliance: sla_compliance ?? 0, resolution_rate, speed, pending_performance: 1 - overdue_rate, reopen_free: 1 - reopened_rate };
+  const parts = Object.fromEntries(Object.entries(WEIGHTS).map(([k, w]) => [k, w * components[k]]));
+  return {
+    score: Math.round(1000 * Object.values(parts).reduce((a, b) => a + b, 0)) / 10,
+    contributions: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 1000) / 10])),
+    component_scores: Object.fromEntries(Object.entries(components).map(([k, v]) => [k, Math.round(v * 1000) / 10])),
+  };
+}
 
 function median(xs) {
   if (!xs.length) return null;
@@ -58,23 +83,18 @@ export function rankDistricts(rows, nowIso = new Date().toISOString()) {
       avg_resolution_hours: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null,
       reopened_rate: reopened.length / total,
     };
-    const speed = med === null ? 0 : Math.max(0, 1 - med / SPEED_CEILING_HOURS);
-    const parts = {
-      resolution_rate: WEIGHTS.resolution_rate * m.resolution_rate, sla_compliance: WEIGHTS.sla_compliance * (m.sla_compliance ?? 0),
-      overdue_free: WEIGHTS.overdue_free * (1 - m.overdue_rate), speed: WEIGHTS.speed * speed,
-      unconfirmed: WEIGHTS.unconfirmed * (1 - m.confirmed_unresolved_rate), reopen_free: WEIGHTS.reopen_free * (1 - m.reopened_rate),
-    };
-    const score = 100 * Object.values(parts).reduce((a, b) => a + b, 0);
-    const contributions = Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 1000) / 10]));
+    const { score, contributions, component_scores } = scoreFromMetrics(m);
     const sla = (from, to) => {
       const w = resolved.filter((r) => { const t = new Date(r.resolved_at).getTime(); return t >= from && t < to; });
       return w.length ? w.filter((r) => r.resolved_at <= r.due_at).length / w.length : null;
     };
     const cur = sla(d30, now + 1), prev = sla(d60, d30);
+    const first = items[0];
     return {
-      district_id: id, district_name: name, total, resolved: resolved.length, open: open.length, pending: open.length, overdue: overdue.length,
+      district_id: id, district_name: name, state: first.state || null, total, resolved: resolved.length, open: open.length,
+      under_review: open.filter((r) => r.status === 'under_review').length, pending: open.filter((r) => r.status !== 'under_review').length, overdue: overdue.length,
       confirmed_unresolved: confirmedOpen.length, reopened: reopened.length, critical: items.filter((r) => r.critical).length, ...m, contributions,
-      score: Math.round(score * 10) / 10,
+      component_scores, score, band: total >= MIN_COMPLAINTS ? bandOf(score) : null,
       trend_pp: cur === null || prev === null ? null : Math.round((cur - prev) * 1000) / 10,
       eligible: total >= MIN_COMPLAINTS,
     };
@@ -85,3 +105,38 @@ export function rankDistricts(rows, nowIso = new Date().toISOString()) {
   return [...ranked, ...unranked];
 }
 
+
+/** Mean score of the ranked districts in each state (for "compared with the state average"). */
+export function stateSummary(districts) {
+  const by = new Map();
+  for (const d of districts) {
+    const k = d.state || 'Unknown';
+    if (!by.has(k)) by.set(k, { state: k, districts: 0, ranked: 0, total: 0, resolved: 0, pending: 0, scoreSum: 0, slaSum: 0 });
+    const s = by.get(k);
+    s.districts++; s.total += d.total; s.resolved += d.resolved; s.pending += d.pending;
+    if (d.rank) { s.ranked++; s.scoreSum += d.score; s.slaSum += d.sla_compliance ?? 0; }
+  }
+  return [...by.values()].map(({ scoreSum, slaSum, ...s }) => ({
+    ...s, average_score: s.ranked ? Math.round((scoreSum / s.ranked) * 10) / 10 : null, average_sla: s.ranked ? slaSum / s.ranked : null,
+    resolution_rate: s.total ? s.resolved / s.total : null,
+  })).sort((a, b) => (b.average_score ?? -1) - (a.average_score ?? -1));
+}
+
+/** Monthly score of one group (district or department), for "performance history": complaints received in each month. */
+export function monthlyHistory(rows, months, nowIso) {
+  const end = new Date(nowIso);
+  const out = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const from = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - i, 1));
+    const to = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - i + 1, 1));
+    const inMonth = rows.filter((r) => r.created_at >= from.toISOString() && r.created_at < to.toISOString()).map((r) => ({ ...r, district_id: 'x', district_name: 'x' }));
+    const d = rankDistricts(inMonth, (to < end ? to : end).toISOString())[0];
+    out.push({ month: from.toISOString().slice(0, 7), complaints: inMonth.length, score: d && d.eligible ? d.score : null, sla_compliance: d?.sla_compliance ?? null });
+  }
+  return out;
+}
+
+/** Aggregate-only view for the public API: an explicit allow-list, so no personal or complaint-level field can leak. */
+export const PUBLIC_FIELDS = ['rank', 'code', 'district_name', 'state', 'score', 'band', 'eligible', 'total', 'resolved', 'pending', 'under_review', 'overdue', 'reopened',
+  'resolution_rate', 'sla_compliance', 'median_resolution_hours', 'avg_resolution_hours', 'trend_pp', 'component_scores', 'contributions', 'categories', 'history'];
+export const publicDistrict = (d) => Object.fromEntries(PUBLIC_FIELDS.map((k) => [k, d[k] ?? null]));

@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { I18nProvider, useI18n, t } from './lib/i18n.jsx';
 import { ToastProvider } from './components/ui.jsx';
 import Shell from './components/Shell.jsx';
+import { applySavedTextSize } from './components/TextSize.jsx';
 import Landing from './pages/Landing.jsx';
 import { Login, Register } from './pages/Auth.jsx';
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
@@ -20,6 +21,11 @@ const Duplicates = lazy(() => import('./pages/Duplicates.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Districts = lazy(() => import('./pages/Districts.jsx'));
 const KnowledgeBase = lazy(() => import('./pages/KnowledgeBase.jsx'));
+const ImageReviews = lazy(() => import('./pages/ImageReviews.jsx'));
+const Rankings = lazy(() => import('./pages/Rankings.jsx'));
+const RankingsInApp = lazy(() => import('./pages/Rankings.jsx').then((m) => ({ default: m.RankingsInApp })));
+const DistrictDetailPublic = lazy(() => import('./pages/Rankings.jsx').then((m) => ({ default: m.DistrictDetailPublic })));
+const DistrictDetailInApp = lazy(() => import('./pages/Rankings.jsx').then((m) => ({ default: m.DistrictDetailInApp })));
 const Notifications = lazy(() => import('./pages/Account.jsx').then((m) => ({ default: m.Notifications })));
 const Profile = lazy(() => import('./pages/Account.jsx').then((m) => ({ default: m.Profile })));
 
@@ -51,6 +57,8 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
+      <Route path="/rankings" element={<Page><Rankings /></Page>} />
+      <Route path="/rankings/district/:code" element={<Page><DistrictDetailPublic /></Page>} />
       <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
       <Route path="/app" element={<Protected><Shell /></Protected>}>
@@ -60,10 +68,13 @@ function App() {
         <Route path="complaints/:code" element={<Page><ComplaintDetail /></Page>} />
         <Route path="map" element={<Page><MapPage /></Page>} />
         <Route path="heatmap" element={<Page><HeatmapPage /></Page>} />
+        <Route path="rankings" element={<Page><RankingsInApp /></Page>} />
+        <Route path="rankings/district/:code" element={<Page><DistrictDetailInApp /></Page>} />
         <Route path="duplicates" element={<Protected roles={['admin']}><Page><Duplicates /></Page></Protected>} />
         <Route path="settings" element={<Protected roles={['admin']}><Page><Settings /></Page></Protected>} />
         <Route path="districts" element={<Protected roles={['admin']}><Page><Districts /></Page></Protected>} />
         <Route path="knowledge" element={<Protected roles={['admin']}><Page><KnowledgeBase /></Page></Protected>} />
+        <Route path="image-reviews" element={<Protected roles={['admin']}><Page><ImageReviews /></Page></Protected>} />
         <Route path="notifications" element={<Page><Notifications /></Page>} />
         <Route path="profile" element={<Page><Profile /></Page>} />
       </Route>
@@ -71,6 +82,8 @@ function App() {
     </Routes>
   );
 }
+
+applySavedTextSize();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { db, now, tx } from './db.js';
 import { config } from './config.js';
 import { ensureRuleDepartments } from './services/rules.js';
+import { DISTRICT_NAMES } from './services/karnatakaDistricts.js';
 
 const DEPARTMENTS = [
   ['Roads & Infrastructure', 'RDI', 'Road surfaces, footpaths, bridges and public structures'],
@@ -28,13 +29,8 @@ const CATEGORIES = [
 ];
 const SLA = { critical: 24, high: 72, medium: 168, low: 336 };
 
-// Districts of Karnataka (admin can add/rename in Settings). Used for district performance ranking.
-const DISTRICTS = [
-  'Bagalkote', 'Ballari', 'Belagavi', 'Bengaluru Rural', 'Bengaluru South (Ramanagara)', 'Bengaluru Urban', 'Bidar',
-  'Chamarajanagar', 'Chikkaballapura', 'Chikkamagaluru', 'Chitradurga', 'Dakshina Kannada', 'Davanagere', 'Dharwad',
-  'Gadag', 'Hassan', 'Haveri', 'Kalaburagi', 'Kodagu', 'Kolar', 'Koppal', 'Mandya', 'Mysuru', 'Raichur', 'Shivamogga',
-  'Tumakuru', 'Udupi', 'Uttara Kannada', 'Vijayanagara', 'Vijayapura', 'Yadgir',
-];
+// Districts of Karnataka from the master list (admin can add/rename in Settings). Used for district performance ranking.
+const DISTRICTS = DISTRICT_NAMES;
 
 export const DEMO_USERS = [
   { name: 'Meera Iyer', email: 'admin@civitrace.demo', password: 'Admin@2026', role: 'admin' },

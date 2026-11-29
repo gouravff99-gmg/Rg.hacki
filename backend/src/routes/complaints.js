@@ -13,6 +13,8 @@ import * as field from '../services/fieldwork.js';
 import { classifyRoadImage, storedVision, DAMAGE_CATEGORIES } from '../services/vision.js';
 import { AiUnavailable } from '../services/gemini.js';
 import { reverseGeocode } from '../services/geocode.js';
+import { transcribe, detectAudio } from '../services/transcribe.js';
+import { assessPending } from '../services/forensics.js';
 import multer from 'multer';
 import { detectType } from '../uploads.js';
 
@@ -104,6 +106,25 @@ r.post('/analyze-image', requireRole('citizen'), imageUpload.single('image'), as
   }
 });
 
+// Voice fallback: transcribe a short recorded clip (used when the browser's own speech service is unavailable, e.g. Brave).
+const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+r.post('/transcribe', audioUpload.single('audio'), async (req, res) => {
+  const t = Date.now();
+  const recent = (draftHits.get(`voice${req.user.id}`) || []).filter((x) => t - x < 10 * 60e3);
+  if (recent.length >= 30) throw bad('Too many voice requests. Please wait a few minutes or type instead.');
+  draftHits.set(`voice${req.user.id}`, [...recent, t]);
+  if (!req.file) throw bad('Attach a recording', { field: 'audio' });
+  const mime = detectAudio(req.file.buffer);
+  if (!mime) throw bad('Unsupported audio format. Use the in-app recorder.', { field: 'audio' });
+  const language = oneOf(req.body.language || 'en', LANGUAGE_CODES, 'language');
+  try {
+    res.json(await transcribe(req.file.buffer, mime, language));
+  } catch (e) {
+    if (e instanceof AiUnavailable) return res.status(503).json({ error: e.message, kind: e.kind });
+    throw e;
+  }
+});
+
 r.post('/geocode', (req, res, next) => reverseGeocode(Number(req.body.lat), Number(req.body.lng)).then((x) => res.json(x)).catch(next));
 
 r.post('/', requireRole('citizen'), upload.array('files', config.maxFiles), (req, res) => {
@@ -139,7 +160,9 @@ r.post('/', requireRole('citizen'), upload.array('files', config.maxFiles), (req
   if ((input.lat === null) !== (input.lng === null)) throw bad('Both latitude and longitude are required for a pin', { field: 'lat' });
   const files = persistFiles(req.files, parseSources(b.sources));
   try {
-    res.status(201).json(svc.createComplaint(req.user, input, files));
+    const out = svc.createComplaint(req.user, input, files);
+    assessPending(out.id); // image authenticity checks run in the background; never delay or block submission
+    res.status(201).json(out);
   } catch (e) {
     removeFiles(files); // keep disk consistent with DB on failure
     throw e;
@@ -193,6 +216,7 @@ r.post('/:code/work/complete', requireRole('staff'), upload.array('files', confi
   const remarks = str(req.body.remarks, { field: 'remarks', max: 1000, optional: true });
   const files = persistFiles(req.files, parseSources(req.body.sources));
   try { field.submitCompletion(req.user, req.params.code, { description, remarks, phases: parseSources(req.body.phases) }, files); } catch (e) { removeFiles(files); throw e; }
+  assessPending(svc.loadForUser(req.user, req.params.code).id);
   res.json(svc.getDetail(req.user, req.params.code));
 });
 r.post('/:code/work/:action', requireRole('staff'), (req, res) => {
@@ -214,6 +238,7 @@ r.post('/:code/evidence', requireRole('admin', 'staff'), upload.array('files', c
   svc.loadForUser(req.user, req.params.code); // authorize before touching disk
   const files = persistFiles(req.files, parseSources(req.body.sources));
   try { svc.addResolutionEvidence(req.user, req.params.code, files); } catch (e) { removeFiles(files); throw e; }
+  assessPending(svc.loadForUser(req.user, req.params.code).id);
   res.json(svc.getDetail(req.user, req.params.code));
 });
 
